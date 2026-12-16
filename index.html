@@ -3278,31 +3278,40 @@
             return amounts && amounts.length ? amounts[amounts.length - 1] : null;
         }
 
-        // วันที่: รองรับ DD/MM/YYYY และวันที่แบบไทย (15 ธ.ค. 2569 / 15 ธันวาคม 2569) + พ.ศ.→ค.ศ.
+        // วันที่: รองรับทุกรูปแบบ ไทย/อังกฤษ และสลับตำแหน่งได้ (วัน-เดือน-ปี, เดือน-วัน-ปี, ISO ปีก่อน, DD/MM หรือ MM/DD, ชื่อเดือนย่อ/เต็ม) + พ.ศ.→ค.ศ.
         function parseOcrDate(text) {
-            // 1) รูปแบบตัวเลข DD/MM/YYYY (หรือ - .)
-            let m = text.match(/(\d{1,2})[-/.](\d{1,2})[-/.](\d{2,4})/);
-            if (m) {
-                let d = +m[1], mo = +m[2], y = +m[3];
-                if (d >= 1 && d <= 31 && mo >= 1 && mo <= 12) {
-                    if (y < 100) y += 2000;
-                    if (y > 2500) y -= 543;
-                    return y + '-' + String(mo).padStart(2, '0') + '-' + String(d).padStart(2, '0');
-                }
-            }
-            // 2) วันที่แบบไทย: <วัน> <เดือนไทย> <ปี>
             const TM = { 'ม.ค.':1,'ก.พ.':2,'มี.ค.':3,'เม.ย.':4,'พ.ค.':5,'มิ.ย.':6,'ก.ค.':7,'ส.ค.':8,'ก.ย.':9,'ต.ค.':10,'พ.ย.':11,'ธ.ค.':12,
                 'มกราคม':1,'กุมภาพันธ์':2,'มีนาคม':3,'เมษายน':4,'พฤษภาคม':5,'มิถุนายน':6,'กรกฎาคม':7,'สิงหาคม':8,'กันยายน':9,'ตุลาคม':10,'พฤศจิกายน':11,'ธันวาคม':12 };
-            const alt = Object.keys(TM).sort((a, b) => b.length - a.length).map(s => s.replace(/[.]/g, '\\.')).join('|');
-            const re = new RegExp('(\\d{1,2})\\s*(' + alt + ')\\s*(\\d{2,4})');
-            m = text.match(re);
+            const EM = { jan:1,january:1,feb:2,february:2,mar:3,march:3,apr:4,april:4,may:5,jun:6,june:6,jul:7,july:7,aug:8,august:8,sep:9,sept:9,september:9,oct:10,october:10,nov:11,november:11,dec:12,december:12 };
+            const curY = new Date().getFullYear();
+            function normY(y, thai) { y = +y; if (y >= 2400) return y - 543; if (y >= 1900) return y; if (thai) return 1957 + y; const cad = 2000 + y; return (cad > curY + 5) ? (1957 + y) : cad; }
+            function ok(y, mo, d) { return mo >= 1 && mo <= 12 && d >= 1 && d <= 31 && y >= 2015 && y <= 2100; }
+            function out(y, mo, d) { return y + '-' + String(mo).padStart(2, '0') + '-' + String(d).padStart(2, '0'); }
+            const thaiAlt = Object.keys(TM).sort((a, b) => b.length - a.length).map(s => s.replace(/[.]/g, '\\.')).join('|');
+            const engAlt = Object.keys(EM).sort((a, b) => b.length - a.length).join('|');
+            let m;
+            // 1) ชื่อเดือน — วันก่อนเดือน: "15 ธ.ค. 2569" / "15 Dec 2026"
+            m = text.match(new RegExp('(\\d{1,2})\\s*(' + thaiAlt + ')\\s*,?\\s*(\\d{2,4})'));
+            if (m) { const mo = TM[m[2]], y = normY(m[3], true), d = +m[1]; if (ok(y, mo, d)) return out(y, mo, d); }
+            m = text.match(new RegExp('(\\d{1,2})\\s*(' + engAlt + ')\\.?\\s*,?\\s*(\\d{2,4})', 'i'));
+            if (m) { const mo = EM[m[2].toLowerCase()], y = normY(m[3], false), d = +m[1]; if (ok(y, mo, d)) return out(y, mo, d); }
+            // 2) ชื่อเดือน — เดือนก่อนวัน: "ธ.ค. 15 2569" / "Dec 15, 2026"
+            m = text.match(new RegExp('(' + thaiAlt + ')\\s*(\\d{1,2})\\s*,?\\s*(\\d{2,4})'));
+            if (m) { const mo = TM[m[1]], y = normY(m[3], true), d = +m[2]; if (ok(y, mo, d)) return out(y, mo, d); }
+            m = text.match(new RegExp('(' + engAlt + ')\\.?\\s*(\\d{1,2})\\s*,?\\s*(\\d{2,4})', 'i'));
+            if (m) { const mo = EM[m[1].toLowerCase()], y = normY(m[3], false), d = +m[2]; if (ok(y, mo, d)) return out(y, mo, d); }
+            // 3) ISO ปีก่อน: "2026-12-15" / "2569/12/15"
+            m = text.match(/(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/);
+            if (m) { const y = normY(m[1], false), mo = +m[2], d = +m[3]; if (ok(y, mo, d)) return out(y, mo, d); }
+            // 4) ตัวเลขล้วน — สลับ D/M/Y หรือ M/D/Y: ตัวที่ >12 คือวัน (กำกวม=วัน/เดือนแบบไทย)
+            m = text.match(/(\d{1,2})[-/.](\d{1,2})[-/.](\d{2,4})/);
             if (m) {
-                let d = +m[1], mo = TM[m[2]], y = +m[3];
-                if (d >= 1 && d <= 31 && mo) {
-                    if (y < 100) y += 2500;   // 69 -> 2569 (สลิปไทยมักเป็น พ.ศ.)
-                    if (y > 2500) y -= 543;   // พ.ศ. -> ค.ศ.
-                    return y + '-' + String(mo).padStart(2, '0') + '-' + String(d).padStart(2, '0');
-                }
+                let a = +m[1], b = +m[2], d, mo;
+                if (a > 12 && b <= 12) { d = a; mo = b; }
+                else if (b > 12 && a <= 12) { d = b; mo = a; }
+                else { d = a; mo = b; }
+                const y = normY(m[3], false);
+                if (ok(y, mo, d)) return out(y, mo, d);
             }
             return '';
         }
