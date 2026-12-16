@@ -3191,8 +3191,26 @@
             return _tessReady;
         }
 
-        function openOcrModal() {
-            _ocrFile = null;
+        // อ่านรูป (File หรือ data URL) เป็นข้อความ — ใช้ซ้ำได้ทั้งหน้า OCR และการสร้างเอกสารอัตโนมัติ
+        async function ocrImageToText(src, onProgress) {
+            const T = await ensureTesseract();
+            const { data } = await T.recognize(src, 'tha+eng', {
+                workerPath: 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/worker.min.js',
+                corePath: 'https://cdn.jsdelivr.net/npm/tesseract.js-core@5.1.1',
+                langPath: 'https://tessdata.projectnaptha.com/4.0.0',
+                logger: m => { if (onProgress && m.status === 'recognizing text') onProgress(Math.round((m.progress || 0) * 100)); }
+            });
+            return (data && data.text) || '';
+        }
+
+        // อ่านรูปแนบในบัญชี → คืน {date, amount, desc} (ใช้ตอนสร้างเอกสาร/ออกสลิปจริง เมื่อยังไม่ได้กรอกยอด)
+        async function extractFromLedgerAttachment() {
+            const img = ledgerAttachAsImage();
+            if (!img) return null;
+            const text = await ocrImageToText(img);
+            const amount = guessOcrTotal(text, parseOcrAmounts(text)) || 0;
+            return { date: parseOcrDate(text) || '', amount: amount, desc: guessOcrDesc(text) || '', text: text };
+        }
             document.getElementById('ocr-file').value = '';
             document.getElementById('ocr-preview').classList.add('hidden');
             document.getElementById('ocr-result').classList.add('hidden');
@@ -3418,13 +3436,26 @@
         }
 
         // สร้างใบรับรอง (แทนใบเสร็จ) จากข้อมูลในฟอร์มบันทึกบัญชี — เปิดหน้าต่างสร้างเอกสารเดียวกับฝั่งสต๊อก
-        function createDocumentFromLedger() {
+        async function createDocumentFromLedger() {
             const tbodyCert = document.getElementById('preview-items-cert-modal');
             if (!tbodyCert) { showToast('ไม่พบตัวสร้างเอกสาร', 'error'); return; }
             currentCertNo = getNextCertNo();
-            const desc = (document.getElementById('ledger-desc')?.value || '').trim();
-            const amount = parseFloat(document.getElementById('ledger-amount')?.value) || 0;
-            const dateVal = document.getElementById('ledger-entry-date')?.value || '';
+            let desc = (document.getElementById('ledger-desc')?.value || '').trim();
+            let amount = parseFloat(document.getElementById('ledger-amount')?.value) || 0;
+            let dateVal = document.getElementById('ledger-entry-date')?.value || '';
+
+            // ถ้ามีรูปแนบแต่ยังไม่ได้กรอกยอด → อ่านภาพดึงวันที่/ยอด/รายละเอียดจากสลิปมาใช้ (ให้เอกสารตรงกับรูป)
+            if (amount <= 0 && ledgerAttachAsImage()) {
+                showToast('⏳ กำลังอ่านข้อมูลจากรูปแนบ...', 'success');
+                try {
+                    const ex = await extractFromLedgerAttachment();
+                    if (ex) {
+                        if (ex.amount > 0) amount = ex.amount;
+                        if (ex.date) dateVal = ex.date;
+                        if (!desc && ex.desc) desc = ex.desc;
+                    }
+                } catch (e) {}
+            }
 
             const certDate = document.getElementById('cert-date-modal');
             const defaultDate = dateVal || new Date().toISOString().split('T')[0];
@@ -3494,7 +3525,7 @@
             fillMemDatalist('payslip-name-list', 'payslip_name', names);
         }
 
-        function openPayslipFromLedger(mode) {
+        async function openPayslipFromLedger(mode) {
             payslipMode = (mode === 'utility') ? 'utility' : (mode === 'real' ? 'real' : 'wage');
             const isU = payslipMode === 'utility';
             const isReal = payslipMode === 'real';
@@ -3529,10 +3560,16 @@
             document.getElementById('payslip-period').value = '';
             const itemsC = document.getElementById('payslip-items-container'); if (itemsC) itemsC.innerHTML = '';
             if (isReal) {
-                document.getElementById('payslip-real-amount').value = amt;
-                document.getElementById('payslip-real-note').value = desc || '';
-                // ส่งต่อรูปที่แนบในบัญชี → เป็นรูปสลิปจริงอัตโนมัติ
+                let rAmt = amt, rDate = dateVal, rNote = desc;
                 const carryImg = ledgerAttachAsImage();
+                // ถ้ายังไม่ได้กรอกยอดแต่มีรูปแนบ → อ่านภาพดึงวันที่/ยอดจากสลิปมาใช้ (ให้ตรงกับรูป)
+                if ((!rAmt || rAmt <= 0) && carryImg) {
+                    showToast('⏳ กำลังอ่านข้อมูลจากรูปแนบ...', 'success');
+                    try { const ex = await extractFromLedgerAttachment(); if (ex) { if (ex.amount > 0) rAmt = ex.amount; if (ex.date) rDate = ex.date; if (!rNote && ex.desc) rNote = ex.desc; } } catch (e) {}
+                }
+                document.getElementById('payslip-real-amount').value = rAmt || '';
+                document.getElementById('payslip-real-note').value = rNote || '';
+                document.getElementById('payslip-date').value = rDate || dateVal;
                 if (carryImg) { currentPayslipSlipImages = [carryImg]; showToast('📎 แนบรูปจากบัญชีเป็นสลิปจริงให้แล้ว', 'success'); }
             } else {
                 addPayslipItemRow(desc || (isU ? 'ค่าสาธารณูปโภค' : 'ค่าจ้างพนักงาน'), amt || '');
