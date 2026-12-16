@@ -2070,8 +2070,8 @@
             // โหลดประวัติใบรับรองล่าสุดจากชีต เพื่อให้ดรอปดาวน์ชื่อ/ตำแหน่ง/ร้านค้า อัปเดตเสมอ
             if (typeof loadCertificates === 'function') loadCertificates();
             updateCertDatalists();
-            prefillFromMem('cert-payee-modal', 'cert_payee');
-            prefillFromMem('cert-position-modal', 'cert_position');
+            prefillLatest('cert-payee-modal', certificatesData, 'payee');
+            prefillLatest('cert-position-modal', certificatesData, 'position');
             document.getElementById('cert-generator-modal').classList.remove('hidden');
         }
         
@@ -2265,32 +2265,28 @@
             fillMemDatalist('cert-remark-list', 'cert_remark', certificatesData.map(c => c.remark));
         }
 
-        // ===== ความจำช่องกรอก (เก็บค่าที่เคยพิมพ์ในเครื่อง) — ให้ช่องต่างๆ จำค่า + เติมให้อัตโนมัติ =====
-        function rememberField(key, val) {
-            val = String(val == null ? '' : val).trim();
-            if (!val) return;
-            try {
-                const k = 'jwc_mem_' + key;
-                let arr = JSON.parse(localStorage.getItem(k) || '[]'); if (!Array.isArray(arr)) arr = [];
-                arr = arr.filter(x => x !== val); arr.unshift(val); arr = arr.slice(0, 30);
-                localStorage.setItem(k, JSON.stringify(arr));
-            } catch (e) {}
-        }
-        function getFieldMem(key) {
-            try { const a = JSON.parse(localStorage.getItem('jwc_mem_' + key) || '[]'); return Array.isArray(a) ? a : []; } catch (e) { return []; }
-        }
-        // เติม datalist จาก "ความจำในเครื่อง" + "ค่าจากเรคคอร์ดที่บันทึกไว้" (รวม ไม่ซ้ำ)
-        function fillMemDatalist(datalistId, memKey, recordValues) {
+        // ===== ค่าช่วยกรอก/เติมอัตโนมัติ: ใช้ "ข้อมูลจากชีต" (เรคคอร์ดที่บันทึกไว้) เป็นหลัก — ใช้ร่วมกันทุกเครื่อง =====
+        // เติม datalist จากค่าที่เคยบันทึกในเรคคอร์ด (ไม่ซ้ำ)
+        function fillMemDatalist(datalistId, _memKeyUnused, recordValues) {
             const dl = document.getElementById(datalistId); if (!dl) return;
-            const vals = [...getFieldMem(memKey), ...(recordValues || [])];
-            const uniq = [...new Set(vals.map(v => String(v == null ? '' : v).trim()).filter(Boolean))];
+            const uniq = [...new Set((recordValues || []).map(v => String(v == null ? '' : v).trim()).filter(Boolean))];
             dl.innerHTML = uniq.map(v => `<option value="${String(v).replace(/"/g, '&quot;')}">`).join('');
         }
-        // เติมค่าล่าสุดให้ช่องที่ยังว่าง (แสดงข้อมูลเดิมพร้อมใช้ แก้ได้)
-        function prefillFromMem(elId, memKey) {
+        // เลิกใช้ความจำต่อเครื่องแล้ว (ใช้ข้อมูลจากชีตแทน) — คงฟังก์ชันไว้ไม่ให้โค้ดเดิมพัง
+        function rememberField() {}
+        // ค่าล่าสุดของฟิลด์จากเรคคอร์ด (ไล่จากรายการใหม่สุด)
+        function latestRecordValue(records, field) {
+            for (let i = (records || []).length - 1; i >= 0; i--) {
+                const v = records[i] && records[i][field];
+                if (v != null && String(v).trim() !== '') return String(v).trim();
+            }
+            return '';
+        }
+        // เติมค่าล่าสุดจากเรคคอร์ดให้ช่องที่ยังว่าง (แก้ได้)
+        function prefillLatest(elId, records, field) {
             const el = document.getElementById(elId); if (!el) return;
             if (String(el.value || '').trim() !== '') return;
-            const mem = getFieldMem(memKey); if (mem.length) el.value = mem[0];
+            const v = latestRecordValue(records, field); if (v) el.value = v;
         }
 
         let currentCertNo = '';
@@ -3427,8 +3423,8 @@
 
             // แสดงข้อมูลเดิมที่เคยกรอก (ผู้รับรอง/ตำแหน่ง) ให้อัตโนมัติ + เติม datalist ให้เลือก
             updateCertDatalists();
-            prefillFromMem('cert-payee-modal', 'cert_payee');
-            prefillFromMem('cert-position-modal', 'cert_position');
+            prefillLatest('cert-payee-modal', certificatesData, 'payee');
+            prefillLatest('cert-position-modal', certificatesData, 'position');
 
             if (typeof generateCertPreviewModal === 'function') generateCertPreviewModal();
             if (typeof loadSheetSignatures === 'function') loadSheetSignatures();
@@ -4629,10 +4625,10 @@
             if(itemNameList) itemNameList.innerHTML = [...new Set(itemNames)].map(v => `<option value="${v}">`).join('');
 
             // เติมข้อมูลร้าน (ผู้ขาย) ที่เคยกรอกให้อัตโนมัติ เฉพาะช่องที่ยังว่าง
-            prefillFromMem('receipt-seller-name', 'rcpt_sellerName');
-            prefillFromMem('receipt-seller-taxid', 'rcpt_sellerTax');
-            prefillFromMem('receipt-seller-phone', 'rcpt_sellerPhone');
-            prefillFromMem('receipt-seller-address', 'rcpt_sellerAddress');
+            prefillLatest('receipt-seller-name', receiptsData, 'sellerName');
+            prefillLatest('receipt-seller-taxid', receiptsData, 'sellerTax');
+            prefillLatest('receipt-seller-phone', receiptsData, 'sellerPhone');
+            prefillLatest('receipt-seller-address', receiptsData, 'sellerAddress');
 
             const historySigSelect = document.getElementById('receipt-history-sig-select');
             if (historySigSelect) {
