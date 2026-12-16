@@ -2009,6 +2009,7 @@
         function createDocumentFromStock() {
             const tbodyCert = document.getElementById('preview-items-cert-modal');
             if(!tbodyCert) return;
+            certSourceIsLedger = false;
 
             currentCertNo = getNextCertNo(); // รันเลขที่ใบรับรองใหม่
 
@@ -2298,6 +2299,7 @@
 
         let currentCertNo = '';
         let attachedDocNo = '';
+        let certSourceIsLedger = false; // true = สร้างจากหน้าบัญชี (ให้ลงบัญชีรายจ่ายตอนบันทึกเอกสาร)
         function getNextCertNo() {
             let max = 0;
             certificatesData.forEach(c => {
@@ -2549,6 +2551,17 @@
             if (cIdx >= 0) certificatesData[cIdx] = newCert; else certificatesData.push(newCert);
             localStorage.setItem('jwc_certificates', JSON.stringify(certificatesData));
             await syncUpsertRows('Certificates', [newCert]);
+
+            // ถ้าสร้างจากหน้าบัญชี → ลงบัญชีรายจ่ายให้ด้วยในคลิกเดียว (กันซ้ำด้วยเลขที่ใบรับรอง)
+            let bookedToLedger = false;
+            if (certSourceIsLedger && grandTotal > 0) {
+                const base = (vendor && vendor.trim()) || (items[0] && items[0].name) || 'ค่าใช้จ่าย';
+                const ledgerDesc = String(base).replace(/\s*\(x\d+\)\s*$/, '').trim() + ' [' + currentCertNo + ']';
+                let certTs; if (/^\d{4}-\d{2}-\d{2}/.test(dateVal)) { const [yy, mm, dd] = dateVal.split('-'); certTs = new Date(+yy, +mm - 1, +dd, 12, 0, 0); } else certTs = new Date();
+                const lentry = { id: certTs.getTime().toString() + '_cert_' + Math.floor(Math.random() * 100000), type: 'expense', desc: ledgerDesc, amount: grandTotal, date: getThaiDateTimeStr(certTs), receipt: certDocImg || null };
+                if (!findLedgerDuplicates(lentry).length) { await saveLedgerEntryMerged(lentry); bookedToLedger = true; }
+            }
+            if (bookedToLedger) showToast('✅ บันทึกใบรับรอง + ลงบัญชีรายจ่ายแล้ว', 'success');
 
             if(btn) {
                 btn.innerHTML = '✅ บันทึกสำเร็จ!';
@@ -3512,6 +3525,7 @@
         async function createDocumentFromLedger() {
             const tbodyCert = document.getElementById('preview-items-cert-modal');
             if (!tbodyCert) { showToast('ไม่พบตัวสร้างเอกสาร', 'error'); return; }
+            certSourceIsLedger = true;
             currentCertNo = getNextCertNo();
             let desc = (document.getElementById('ledger-desc')?.value || '').trim();
             let amount = parseFloat(document.getElementById('ledger-amount')?.value) || 0;
