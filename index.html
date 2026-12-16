@@ -3087,6 +3087,15 @@
 
         let currentLedgerReceipt = null;
 
+        // รูปแนบในบัญชีที่ "ส่งต่อ" ไปเป็นสลิปของเครื่องมืออื่นได้ (รองรับเฉพาะรูปภาพ/ลิงก์รูป ไม่รองรับ PDF)
+        function ledgerAttachAsImage() {
+            const v = currentLedgerReceipt;
+            if (!v || typeof v !== 'string') return null;
+            if (v.indexOf('data:image') === 0) return v;
+            if (/^https?:\/\//.test(v) && !/\.pdf(\?|$)/i.test(v)) return (typeof toDirectImageUrl === 'function') ? toDirectImageUrl(v) : v;
+            return null; // PDF หรืออื่นๆ ไม่ส่งต่อ
+        }
+
         function handleLedgerReceiptUpload(event) {
             const file = event.target.files[0];
             setLedgerReceiptFromFile(file);
@@ -3384,10 +3393,16 @@
             const totalText = document.getElementById('cert-preview-total-text-modal'); if (totalText && typeof ArabicNumberToText === 'function') totalText.textContent = ArabicNumberToText(grandTotal);
             const certVendor = document.getElementById('cert-vendor-modal'); if (certVendor) certVendor.value = '';
 
+            // ส่งต่อรูปที่แนบในบัญชี → เป็นสลิปแนบของใบรับรองอัตโนมัติ
+            const carryImg = ledgerAttachAsImage();
+            currentCertSlipImages = carryImg ? [carryImg] : [];
+            if (typeof updateCertSlipUI === 'function') updateCertSlipUI();
+
             if (typeof generateCertPreviewModal === 'function') generateCertPreviewModal();
             if (typeof loadSheetSignatures === 'function') loadSheetSignatures();
             if (typeof loadCertificates === 'function') loadCertificates();
             document.getElementById('cert-generator-modal').classList.remove('hidden');
+            if (carryImg) showToast('📎 แนบรูปจากบัญชีเป็นสลิปใบรับรองให้แล้ว', 'success');
         }
 
         function getNextPayslipNo() {
@@ -3449,6 +3464,9 @@
             if (isReal) {
                 document.getElementById('payslip-real-amount').value = amt;
                 document.getElementById('payslip-real-note').value = desc || '';
+                // ส่งต่อรูปที่แนบในบัญชี → เป็นรูปสลิปจริงอัตโนมัติ
+                const carryImg = ledgerAttachAsImage();
+                if (carryImg) { currentPayslipSlipImages = [carryImg]; showToast('📎 แนบรูปจากบัญชีเป็นสลิปจริงให้แล้ว', 'success'); }
             } else {
                 addPayslipItemRow(desc || (isU ? 'ค่าสาธารณูปโภค' : 'ค่าจ้างพนักงาน'), amt || '');
             }
