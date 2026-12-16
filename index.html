@@ -2069,6 +2069,9 @@
             if (typeof loadSheetSignatures === 'function') loadSheetSignatures();
             // โหลดประวัติใบรับรองล่าสุดจากชีต เพื่อให้ดรอปดาวน์ชื่อ/ตำแหน่ง/ร้านค้า อัปเดตเสมอ
             if (typeof loadCertificates === 'function') loadCertificates();
+            updateCertDatalists();
+            prefillFromMem('cert-payee-modal', 'cert_payee');
+            prefillFromMem('cert-position-modal', 'cert_position');
             document.getElementById('cert-generator-modal').classList.remove('hidden');
         }
         
@@ -2255,17 +2258,39 @@
         }
 
         function updateCertDatalists() {
-            const companyList = document.getElementById('cert-company-list');
-            const payeeList = document.getElementById('cert-payee-list');
-            const positionList = document.getElementById('cert-position-list');
-            const vendorList = document.getElementById('cert-vendor-list');
-            const remarkList = document.getElementById('cert-remark-list');
+            fillMemDatalist('cert-company-list', 'cert_company', certificatesData.map(c => c.company));
+            fillMemDatalist('cert-payee-list', 'cert_payee', certificatesData.map(c => c.payee));
+            fillMemDatalist('cert-position-list', 'cert_position', certificatesData.map(c => c.position));
+            fillMemDatalist('cert-vendor-list', 'cert_vendor', certificatesData.map(c => c.vendor));
+            fillMemDatalist('cert-remark-list', 'cert_remark', certificatesData.map(c => c.remark));
+        }
 
-            if(companyList) companyList.innerHTML = [...new Set(certificatesData.map(c => c.company).filter(Boolean))].map(v => `<option value="${v}">`).join('');
-            if(payeeList) payeeList.innerHTML = [...new Set(certificatesData.map(c => c.payee).filter(Boolean))].map(v => `<option value="${v}">`).join('');
-            if(positionList) positionList.innerHTML = [...new Set(certificatesData.map(c => c.position).filter(Boolean))].map(v => `<option value="${v}">`).join('');
-            if(vendorList) vendorList.innerHTML = [...new Set(certificatesData.map(c => c.vendor).filter(Boolean))].map(v => `<option value="${v}">`).join('');
-            if(remarkList) remarkList.innerHTML = [...new Set(certificatesData.map(c => c.remark).filter(Boolean))].map(v => `<option value="${v}">`).join('');
+        // ===== ความจำช่องกรอก (เก็บค่าที่เคยพิมพ์ในเครื่อง) — ให้ช่องต่างๆ จำค่า + เติมให้อัตโนมัติ =====
+        function rememberField(key, val) {
+            val = String(val == null ? '' : val).trim();
+            if (!val) return;
+            try {
+                const k = 'jwc_mem_' + key;
+                let arr = JSON.parse(localStorage.getItem(k) || '[]'); if (!Array.isArray(arr)) arr = [];
+                arr = arr.filter(x => x !== val); arr.unshift(val); arr = arr.slice(0, 30);
+                localStorage.setItem(k, JSON.stringify(arr));
+            } catch (e) {}
+        }
+        function getFieldMem(key) {
+            try { const a = JSON.parse(localStorage.getItem('jwc_mem_' + key) || '[]'); return Array.isArray(a) ? a : []; } catch (e) { return []; }
+        }
+        // เติม datalist จาก "ความจำในเครื่อง" + "ค่าจากเรคคอร์ดที่บันทึกไว้" (รวม ไม่ซ้ำ)
+        function fillMemDatalist(datalistId, memKey, recordValues) {
+            const dl = document.getElementById(datalistId); if (!dl) return;
+            const vals = [...getFieldMem(memKey), ...(recordValues || [])];
+            const uniq = [...new Set(vals.map(v => String(v == null ? '' : v).trim()).filter(Boolean))];
+            dl.innerHTML = uniq.map(v => `<option value="${String(v).replace(/"/g, '&quot;')}">`).join('');
+        }
+        // เติมค่าล่าสุดให้ช่องที่ยังว่าง (แสดงข้อมูลเดิมพร้อมใช้ แก้ได้)
+        function prefillFromMem(elId, memKey) {
+            const el = document.getElementById(elId); if (!el) return;
+            if (String(el.value || '').trim() !== '') return;
+            const mem = getFieldMem(memKey); if (mem.length) el.value = mem[0];
         }
 
         let currentCertNo = '';
@@ -2444,6 +2469,8 @@
             const vendor = document.getElementById('cert-vendor-modal').value.trim();
             const dateVal = document.getElementById('cert-date-modal').value;
             const remarkVal = document.getElementById('cert-remark-modal') ? document.getElementById('cert-remark-modal').value.trim() : '';
+            // จำค่าช่องกรอกไว้ใช้ครั้งต่อไป
+            rememberField('cert_company', company); rememberField('cert_payee', payee); rememberField('cert_position', position); rememberField('cert_vendor', vendor); rememberField('cert_remark', remarkVal);
 
             let grandTotal = 0;
             let items = pendingStockBill.map(item => {
@@ -3398,6 +3425,11 @@
             currentCertSlipImages = carryImg ? [carryImg] : [];
             if (typeof updateCertSlipUI === 'function') updateCertSlipUI();
 
+            // แสดงข้อมูลเดิมที่เคยกรอก (ผู้รับรอง/ตำแหน่ง) ให้อัตโนมัติ + เติม datalist ให้เลือก
+            updateCertDatalists();
+            prefillFromMem('cert-payee-modal', 'cert_payee');
+            prefillFromMem('cert-position-modal', 'cert_position');
+
             if (typeof generateCertPreviewModal === 'function') generateCertPreviewModal();
             if (typeof loadSheetSignatures === 'function') loadSheetSignatures();
             if (typeof loadCertificates === 'function') loadCertificates();
@@ -3423,8 +3455,8 @@
 
         function updatePayslipNameList() {
             const dl = document.getElementById('payslip-name-list'); if (!dl) return;
-            const names = [...new Set(ledgerData.map(i => { const m = String(i.desc||'').match(/(?:จ่ายค่าจ้าง|จ่ายค่าสาธารณูปโภค):\s*([^\[\)]+)/); return m ? m[1].trim() : ''; }).filter(Boolean))];
-            dl.innerHTML = names.map(v => `<option value="${v}">`).join('');
+            const names = ledgerData.map(i => { const m = String(i.desc||'').match(/(?:จ่ายค่าจ้าง|จ่ายค่าสาธารณูปโภค):\s*([^\[\)]+)/); return m ? m[1].trim() : ''; });
+            fillMemDatalist('payslip-name-list', 'payslip_name', names);
         }
 
         function openPayslipFromLedger(mode) {
@@ -3691,6 +3723,7 @@
                 const items = getPayslipItems();
                 amt = items.reduce((s, it) => s + it.amount, 0);
                 if (!name) { showToast('⚠️ กรุณากรอกชื่อผู้รับเงิน', 'error'); return; }
+                rememberField('payslip_name', name);
                 if (amt <= 0) { showToast('⚠️ กรุณากรอกรายการและจำนวนเงิน', 'error'); return; }
                 let descBase = items.map(it => it.name).filter(Boolean).join(', ') || (isU ? 'ค่าสาธารณูปโภค' : 'ค่าจ้างพนักงาน');
                 if (descBase.length > 50) descBase = descBase.substring(0, 50) + '...';
@@ -3739,6 +3772,7 @@
             const finalId = targetDateObj.getTime().toString() + '_' + Math.floor(Math.random() * 1000);
 
             const ledgerEntry = { id: finalId, type: type, desc: desc, amount: amt, date: getThaiDateTimeStr(targetDateObj), receipt: currentLedgerReceipt };
+            rememberField('ledger_desc', desc);
             // เตือนถ้าพบรายการซ้ำ (ประเภท+จำนวนเงิน+รายละเอียด+วันเดียวกัน) แล้วถามยืนยันก่อนบันทึก
             const dups = findLedgerDuplicates(ledgerEntry);
             if (dups.length) {
@@ -3928,7 +3962,7 @@
             const container = document.getElementById('ledger-list-container'), filterType = document.getElementById('ledger-filter-type')?.value || 'all';
             const filterDate = document.getElementById('ledger-filter-date')?.value || '', filterMonth = document.getElementById('ledger-filter-month')?.value || '', filterYear = document.getElementById('ledger-filter-year')?.value || '';
             const datalist = document.getElementById('ledger-desc-list');
-            if (datalist) datalist.innerHTML = [...new Set(ledgerData.map(item => item.desc).filter(Boolean))].map(desc => `<option value="${desc}">`).join('');
+            if (datalist) fillMemDatalist('ledger-desc-list', 'ledger_desc', ledgerData.map(item => item.desc));
 
             const filteredData = ledgerData.filter(item => {
                 if (filterType === 'all') return true;
@@ -4577,11 +4611,11 @@
             const customerList = document.getElementById('receipt-customer-list');
             const itemNameList = document.getElementById('receipt-item-name-list');
 
-            if(sellerNameList) sellerNameList.innerHTML = [...new Set(receiptsData.map(r => r.sellerName).filter(Boolean))].map(v => `<option value="${v}">`).join('');
-            if(taxidList) taxidList.innerHTML = [...new Set(receiptsData.map(r => r.sellerTax).filter(Boolean))].map(v => `<option value="${v}">`).join('');
-            if(phoneList) phoneList.innerHTML = [...new Set(receiptsData.map(r => r.sellerPhone).filter(Boolean))].map(v => `<option value="${v}">`).join('');
-            if(addressList) addressList.innerHTML = [...new Set(receiptsData.map(r => r.sellerAddress).filter(Boolean))].map(v => `<option value="${v}">`).join('');
-            if(customerList) customerList.innerHTML = [...new Set(receiptsData.map(r => r.customer).filter(Boolean))].map(v => `<option value="${v}">`).join('');
+            if(sellerNameList) fillMemDatalist('receipt-seller-name-list', 'rcpt_sellerName', receiptsData.map(r => r.sellerName));
+            if(taxidList) fillMemDatalist('receipt-seller-taxid-list', 'rcpt_sellerTax', receiptsData.map(r => r.sellerTax));
+            if(phoneList) fillMemDatalist('receipt-seller-phone-list', 'rcpt_sellerPhone', receiptsData.map(r => r.sellerPhone));
+            if(addressList) fillMemDatalist('receipt-seller-address-list', 'rcpt_sellerAddress', receiptsData.map(r => r.sellerAddress));
+            if(customerList) fillMemDatalist('receipt-customer-list', 'rcpt_customer', receiptsData.map(r => r.customer));
 
             let itemNames = [];
             receiptsData.forEach(r => {
@@ -4593,6 +4627,12 @@
                 } catch(e) {}
             });
             if(itemNameList) itemNameList.innerHTML = [...new Set(itemNames)].map(v => `<option value="${v}">`).join('');
+
+            // เติมข้อมูลร้าน (ผู้ขาย) ที่เคยกรอกให้อัตโนมัติ เฉพาะช่องที่ยังว่าง
+            prefillFromMem('receipt-seller-name', 'rcpt_sellerName');
+            prefillFromMem('receipt-seller-taxid', 'rcpt_sellerTax');
+            prefillFromMem('receipt-seller-phone', 'rcpt_sellerPhone');
+            prefillFromMem('receipt-seller-address', 'rcpt_sellerAddress');
 
             const historySigSelect = document.getElementById('receipt-history-sig-select');
             if (historySigSelect) {
@@ -4836,6 +4876,7 @@
             } catch (e) {}
 
             const newReceipt = { id: currentEditingReceiptId || Date.now().toString(), bookNo, receiptNo, date: getThaiDateTimeStr(new Date()), dateVal, customer, sellerName, sellerTax, sellerPhone, sellerAddress, items: items, total: grandTotal, signature: currentSigData, signatureName: currentSigName, image: receiptImg };
+            rememberField('rcpt_sellerName', sellerName); rememberField('rcpt_sellerTax', sellerTax); rememberField('rcpt_sellerPhone', sellerPhone); rememberField('rcpt_sellerAddress', sellerAddress); rememberField('rcpt_customer', customer);
 
             // เพิ่มตัวนับเลขที่ใบเสร็จ (เฉพาะรายการใหม่) กันเลขย้อนกลับ
             if (!currentEditingReceiptId) {
