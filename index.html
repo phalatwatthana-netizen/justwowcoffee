@@ -2070,8 +2070,8 @@
             // โหลดประวัติใบรับรองล่าสุดจากชีต เพื่อให้ดรอปดาวน์ชื่อ/ตำแหน่ง/ร้านค้า อัปเดตเสมอ
             if (typeof loadCertificates === 'function') loadCertificates();
             updateCertDatalists();
-            prefillLatest('cert-payee-modal', certificatesData, 'payee');
-            prefillLatest('cert-position-modal', certificatesData, 'position');
+            prefillDefault('cert-payee-modal', DEFAULT_CERT_SIGNER);
+            prefillDefault('cert-position-modal', DEFAULT_CERT_POSITION);
             document.getElementById('cert-generator-modal').classList.remove('hidden');
         }
         
@@ -2287,6 +2287,13 @@
             const el = document.getElementById(elId); if (!el) return;
             if (String(el.value || '').trim() !== '') return;
             const v = latestRecordValue(records, field); if (v) el.value = v;
+        }
+        // ค่าตั้งต้นของผู้รับรอง/ตำแหน่งในใบรับรอง (เติมให้ช่องที่ยังว่าง)
+        const DEFAULT_CERT_SIGNER = 'พลัฏฐ์ ประศมรัศมิ์';
+        const DEFAULT_CERT_POSITION = 'เจ้าของกิจการ';
+        function prefillDefault(elId, val) {
+            const el = document.getElementById(elId); if (!el) return;
+            if (String(el.value || '').trim() === '' && val) el.value = val;
         }
 
         let currentCertNo = '';
@@ -3203,13 +3210,37 @@
             return (data && data.text) || '';
         }
 
-        // อ่านรูปแนบในบัญชี → คืน {date, amount, desc} (ใช้ตอนสร้างเอกสาร/ออกสลิปจริง เมื่อยังไม่ได้กรอกยอด)
+        // ตรวจจับ Shopee (หัวภาพ "รายละเอียดคำสั่งซื้อ"/"รวมคำสั่งซื้อ") → อ่านยอดรวม + ชื่อร้าน
+        function parseShopee(text) {
+            if (!/รายละเอียดคำสั่งซื้อ|คำสั่งซื้อของคุณ|รวมคำสั่งซื้อ|shopee/i.test(text)) return null;
+            const lines = text.split(/\r?\n/);
+            let total = 0;
+            for (const ln of lines) {
+                if (/รวมคำสั่งซื้อ|ยอดรวมสุทธิ|ยอดชำระ|ยอดคำสั่งซื้อ/.test(ln)) {
+                    const nums = (ln.match(/[0-9][0-9,]*(?:\.[0-9]{2})?/g) || []).map(s => parseFloat(s.replace(/,/g, ''))).filter(v => v >= 1);
+                    if (nums.length) total = nums[nums.length - 1];
+                }
+            }
+            let shop = '';
+            for (const ln of lines) {
+                if (/(มาร์ท|Mart|ช็อป|Shop|สโตร์|Store|ช็อปปิ้ง)/i.test(ln)) {
+                    shop = ln.replace(/ร้านแนะนำ\S*/g, '').replace(/LIVE|⭐|★|▶/gi, '').replace(/\s+/g, ' ').trim().slice(0, 40);
+                    if (shop.length >= 2) break; else shop = '';
+                }
+            }
+            return { isShopee: true, total: total, shop: shop };
+        }
+
+        // อ่านรูปแนบในบัญชี → คืน {date, amount, desc, vendor} (ใช้ตอนสร้างเอกสาร/ออกสลิปจริง เมื่อยังไม่ได้กรอกยอด)
         async function extractFromLedgerAttachment() {
             const img = ledgerAttachAsImage();
             if (!img) return null;
             const text = await ocrImageToText(img);
-            const amount = guessOcrTotal(text, parseOcrAmounts(text)) || 0;
-            return { date: parseOcrDate(text) || '', amount: amount, desc: guessOcrDesc(text) || '', text: text };
+            const sp = parseShopee(text);
+            const amount = (sp && sp.total > 0) ? sp.total : (guessOcrTotal(text, parseOcrAmounts(text)) || 0);
+            let desc = guessOcrDesc(text) || '';
+            if (sp && !desc) desc = 'ค่าสินค้า (Shopee)';
+            return { date: parseOcrDate(text) || '', amount: amount, desc: desc, vendor: (sp && sp.shop) ? sp.shop : '', isShopee: !!sp, text: text };
         }
 
         function openOcrModal() {
@@ -3448,6 +3479,7 @@
             let dateVal = document.getElementById('ledger-entry-date')?.value || '';
 
             // ถ้ามีรูปแนบแต่ยังไม่ได้กรอกยอด → อ่านภาพดึงวันที่/ยอด/รายละเอียดจากสลิปมาใช้ (ให้เอกสารตรงกับรูป)
+            let ocrVendor = '';
             if (amount <= 0 && ledgerAttachAsImage()) {
                 showToast('⏳ กำลังอ่านข้อมูลจากรูปแนบ...', 'success');
                 try {
@@ -3456,6 +3488,7 @@
                         if (ex.amount > 0) amount = ex.amount;
                         if (ex.date) dateVal = ex.date;
                         if (!desc && ex.desc) desc = ex.desc;
+                        if (ex.vendor) ocrVendor = ex.vendor;
                     }
                 } catch (e) {}
             }
@@ -3494,10 +3527,11 @@
             currentCertSlipImages = carryImg ? [carryImg] : [];
             if (typeof updateCertSlipUI === 'function') updateCertSlipUI();
 
-            // แสดงข้อมูลเดิมที่เคยกรอก (ผู้รับรอง/ตำแหน่ง) ให้อัตโนมัติ + เติม datalist ให้เลือก
+            // ค่าตั้งต้น ผู้รับรอง/ตำแหน่ง + เติม datalist ให้เลือก + เติมชื่อร้าน(ผู้ขาย)จากสลิปถ้าอ่านได้
             updateCertDatalists();
-            prefillLatest('cert-payee-modal', certificatesData, 'payee');
-            prefillLatest('cert-position-modal', certificatesData, 'position');
+            prefillDefault('cert-payee-modal', DEFAULT_CERT_SIGNER);
+            prefillDefault('cert-position-modal', DEFAULT_CERT_POSITION);
+            if (ocrVendor) { const vEl = document.getElementById('cert-vendor-modal'); if (vEl && !vEl.value.trim()) vEl.value = ocrVendor; }
 
             if (typeof generateCertPreviewModal === 'function') generateCertPreviewModal();
             if (typeof loadSheetSignatures === 'function') loadSheetSignatures();
