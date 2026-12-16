@@ -3129,6 +3129,7 @@
         function handleLedgerReceiptUpload(event) {
             const file = event.target.files[0];
             setLedgerReceiptFromFile(file);
+            if (file) autoFillLedgerFromAttachment(file);
         }
 
         // แปลงไฟล์ (รูป/PDF) เป็นสลิปแนบของรายการที่กำลังบันทึก — ใช้ร่วมกันทั้งปุ่มเลือกไฟล์และการลากวาง
@@ -3181,6 +3182,29 @@
             if (!/^image\//.test(f.type) && f.type !== 'application/pdf' && !/\.(png|jpe?g|webp|gif|pdf)$/i.test(f.name || '')) { showToast('⚠️ รองรับเฉพาะรูปภาพหรือ PDF', 'error'); return; }
             setLedgerReceiptFromFile(f);
             showToast('📎 แนบไฟล์เข้ารายการที่กำลังบันทึกแล้ว', 'success');
+            autoFillLedgerFromAttachment(f);
+        }
+
+        // พอแนบ/ลากสลิปรูปเข้ามา และยังไม่ได้กรอกยอด → อ่านรูปอัตโนมัติ เติม วันที่/ยอด/รายละเอียด (เหลือเลือกรับ-จ่าย)
+        async function autoFillLedgerFromAttachment(file) {
+            const amtEl = document.getElementById('ledger-amount');
+            if (amtEl && parseFloat(amtEl.value) > 0) return;      // มียอดแล้ว ไม่ทับ
+            let src = null;
+            if (file && (/^image\//.test(file.type) || /\.(png|jpe?g|webp|gif|bmp)$/i.test(file.name || ''))) src = file; // อ่านจากไฟล์ตรงๆ กัน race กับ FileReader
+            else src = ledgerAttachAsImage();
+            if (!src) return;                                      // เป็น PDF/ไม่ใช่รูป ข้าม
+            const hint = document.getElementById('ledger-drop-hint');
+            if (hint) hint.innerHTML = '⏳ กำลังอ่านข้อมูลจากรูป...';
+            try {
+                const ex = await extractFromLedgerAttachment(src);
+                if (ex) {
+                    if (ex.amount > 0 && amtEl) amtEl.value = ex.amount;
+                    const dEl = document.getElementById('ledger-entry-date'); if (ex.date && dEl) dEl.value = ex.date;
+                    const descEl = document.getElementById('ledger-desc'); if (descEl && !descEl.value.trim() && ex.desc) descEl.value = ex.desc;
+                    if (ex.amount > 0 || ex.date) showToast('✅ เติมวันที่/ยอด/รายละเอียดจากรูปแล้ว — เลือกรับ/จ่าย แล้วบันทึก', 'success');
+                }
+            } catch (e) {}
+            if (hint) markLedgerDropAttached('รูปสลิป');
         }
 
         // === OCR: อ่านข้อมูลจากภาพ (Tesseract.js โหลดแบบ lazy) ===
@@ -3247,8 +3271,8 @@
         }
 
         // อ่านรูปแนบในบัญชี → คืน {date, amount, desc, vendor} (ใช้ตอนสร้างเอกสาร/ออกสลิปจริง เมื่อยังไม่ได้กรอกยอด)
-        async function extractFromLedgerAttachment() {
-            const img = ledgerAttachAsImage();
+        async function extractFromLedgerAttachment(srcOverride) {
+            const img = srcOverride || ledgerAttachAsImage();
             if (!img) return null;
             const text = await ocrImageToText(img);
             const sp = parseShopee(text);
