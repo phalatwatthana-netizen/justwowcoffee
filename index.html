@@ -516,7 +516,7 @@
                             <button onclick="openImportIncome()" class="bg-white text-mop-dark font-bold text-xs sm:text-sm px-4 py-2 rounded-[12px] shadow-sm hover:bg-mop-lighter/40 transition-colors flex items-center gap-1.5 whitespace-nowrap"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v12m0 0l-4-4m4 4l4-4M4 20h16"></path></svg> นำเข้ารายรับ</button>
                             <button onclick="openAttachmentPrint()" class="bg-white text-mop-dark font-bold text-xs sm:text-sm px-4 py-2 rounded-[12px] shadow-sm hover:bg-mop-lighter/40 transition-colors flex items-center gap-1.5 whitespace-nowrap"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.172 7l-6.586 6.586a2 2 0 102.828 2.828l6.414-6.586a4 4 0 00-5.656-5.656l-6.415 6.585a6 6 0 108.486 8.486L20.5 13"></path></svg> รวมไฟล์แนบ (พิมพ์)</button>
                             <button onclick="openFinReport()" class="bg-white text-mop-dark font-bold text-xs sm:text-sm px-4 py-2 rounded-[12px] shadow-sm hover:bg-mop-lighter/40 transition-colors flex items-center gap-1.5 whitespace-nowrap"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path></svg> ออกรายงาน A4</button>
-                            <button onclick="openFinReport()" class="bg-mop-primary text-white font-bold text-xs sm:text-sm px-4 py-2 rounded-[12px] shadow-sm hover:bg-mop-dark transition-colors flex items-center gap-1.5 whitespace-nowrap"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10"></path></svg> รายรับรายจ่าย + เอกสารแนบ</button>
+                            <button onclick="openCombinedReport()" class="bg-mop-primary text-white font-bold text-xs sm:text-sm px-4 py-2 rounded-[12px] shadow-sm hover:bg-mop-dark transition-colors flex items-center gap-1.5 whitespace-nowrap"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10"></path></svg> รายรับรายจ่าย + เอกสารแนบ</button>
                         </div>
                     </div>
                 </section>
@@ -1008,12 +1008,49 @@
                 <button onclick="exportFinReport('jpg')" class="bg-mop-primary hover:bg-mop-dark text-white py-3 rounded-xl font-bold flex items-center justify-center gap-1.5 text-sm shadow-md transition-colors"><svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"></path></svg> JPG</button>
                 <button onclick="exportFinReport('excel')" class="bg-green-700 hover:bg-green-800 text-white py-3 rounded-xl font-bold flex items-center justify-center gap-1.5 text-sm shadow-md transition-colors"><svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path></svg> Excel</button>
             </div>
-            <button onclick="exportLedgerWithAttachments()" class="mt-3 w-full bg-mop-dark hover:bg-mop-primary text-white py-3 rounded-xl font-bold flex items-center justify-center gap-2 text-sm shadow-md transition-colors shrink-0"><svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.172 7l-6.586 6.586a2 2 0 102.828 2.828l6.414-6.586a4 4 0 00-5.656-5.656l-6.415 6.585a6 6 0 108.486 8.486L20.5 13"></path></svg> รายงาน + เอกสารแนบ (PDF รวมไฟล์เดียว)</button>
         </div>
     </div>
 
     <!-- ที่ render รายงาน A4 (ซ่อนนอกจอ สำหรับ html2canvas) -->
     <div id="fin-report-render" style="position:fixed; left:-10000px; top:0; width:210mm; background:#fff;"></div>
+
+    <!-- ป๊อปอัพพรีเมียม: รายรับรายจ่าย + เอกสารแนบ (เลือกช่วงเดือน → พรีวิว → บันทึก) -->
+    <div id="combined-report-modal" class="fixed inset-0 z-[90] hidden flex items-center justify-center p-3 sm:p-6">
+        <div class="absolute inset-0 bg-slate-900/85 backdrop-blur-md" onclick="closeCombinedReport()"></div>
+        <div class="relative z-10 w-full max-w-4xl max-h-[94vh] flex flex-col rounded-[32px] border border-white/60 shadow-2xl overflow-hidden" style="background:linear-gradient(145deg,rgba(255,255,255,0.97),rgba(248,247,255,0.97));backdrop-filter:blur(24px);">
+            <!-- หัวเรื่อง -->
+            <div class="px-6 sm:px-8 pt-6 pb-4 bg-gradient-to-r from-mop-primary/10 to-transparent flex justify-between items-start gap-3 shrink-0">
+                <div>
+                    <h3 class="text-xl sm:text-2xl font-extrabold text-mop-dark flex items-center gap-2.5"><span class="inline-flex items-center justify-center w-10 h-10 rounded-2xl bg-mop-primary text-white shadow-lg"><svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path></svg></span> รายรับรายจ่าย + เอกสารแนบ</h3>
+                    <p class="text-xs sm:text-sm text-slate-500 mt-1.5 ml-0.5">เลือกช่วงเดือน → สร้างพรีวิวเอกสาร → บันทึกลงอุปกรณ์ (PDF ไฟล์เดียว)</p>
+                </div>
+                <button onclick="closeCombinedReport()" class="text-slate-400 hover:text-red-500 bg-white/70 hover:bg-red-50 p-2 rounded-full transition-colors shadow-sm shrink-0"><svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg></button>
+            </div>
+            <!-- เลือกช่วงเดือน -->
+            <div class="px-6 sm:px-8 py-4 shrink-0">
+                <div class="grid grid-cols-1 sm:grid-cols-[1fr_1fr_auto] gap-3 sm:gap-4 items-end">
+                    <div>
+                        <label class="block text-xs font-bold text-slate-500 mb-1.5">เดือนแรก</label>
+                        <input type="month" id="cmb-from" class="w-full px-3 py-2.5 rounded-xl border border-slate-300 bg-white text-sm font-semibold text-mop-dark focus:ring-2 focus:ring-mop-primary focus:border-mop-primary outline-none">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold text-slate-500 mb-1.5">เดือนสุดท้าย</label>
+                        <input type="month" id="cmb-to" class="w-full px-3 py-2.5 rounded-xl border border-slate-300 bg-white text-sm font-semibold text-mop-dark focus:ring-2 focus:ring-mop-primary focus:border-mop-primary outline-none">
+                    </div>
+                    <button onclick="buildCombinedPreview()" class="h-[46px] px-5 bg-mop-primary hover:bg-mop-dark text-white rounded-xl font-bold text-sm shadow-md transition-colors flex items-center justify-center gap-2 whitespace-nowrap"><svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"></path><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"></path></svg> สร้างพรีวิว</button>
+                </div>
+                <div id="cmb-status" class="text-xs font-semibold text-slate-500 mt-3 min-h-[16px]"></div>
+            </div>
+            <!-- พรีวิวเอกสาร -->
+            <div id="cmb-preview-wrap" class="flex-1 overflow-y-auto bg-slate-100/70 border-y border-slate-200 px-4 sm:px-8 py-4 hide-scroll min-h-[160px]">
+                <div class="text-center text-slate-400 text-sm py-12">เลือกเดือนแล้วกด “สร้างพรีวิว” เพื่อดูเอกสารก่อนบันทึก</div>
+            </div>
+            <!-- บันทึก -->
+            <div class="px-6 sm:px-8 py-4 shrink-0 bg-white/50">
+                <button id="cmb-save-btn" onclick="saveCombinedPdf()" disabled class="w-full py-3.5 rounded-2xl font-extrabold text-base shadow-lg transition-all flex items-center justify-center gap-2 bg-mop-dark text-white hover:bg-mop-primary disabled:bg-slate-200 disabled:text-slate-400 disabled:shadow-none disabled:cursor-not-allowed"><svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path></svg> บันทึกลงอุปกรณ์</button>
+            </div>
+        </div>
+    </div>
 
     <!-- Payslip (สลิปจ่ายค่าจ้าง) Generator Modal -->
     <div id="payslip-modal" class="fixed inset-0 z-[70] hidden flex flex-col bg-slate-50 overflow-hidden">
@@ -4582,51 +4619,81 @@
             catch (e) { try { pdf.addImage(dataUrl, fmt === 'PNG' ? 'JPEG' : 'PNG', x, y, w, h); return true; } catch (_) { return false; } }
         }
 
-        // รายงานรายรับ-รายจ่าย (A4) + เอกสาร/สลิปที่แนบทั้งหมด รวมเป็น PDF ไฟล์เดียว (เรียกจากหน้ารายงาน ใช้ช่วงที่เลือกไว้)
-        async function exportLedgerWithAttachments() {
+        // === ป๊อปอัพพรีเมียม: รายรับรายจ่าย + เอกสารแนบ ===
+        let combinedPdfBlob = null, combinedPdfName = '';
+
+        function openCombinedReport() {
             if (typeof isLedgerAuthenticated !== 'undefined' && !isLedgerAuthenticated) { showToast('⚠️ กรุณาปลดล็อกบัญชีก่อน', 'error'); return; }
+            const def = document.getElementById('ledger-filter-month')?.value || new Date().toISOString().slice(0, 7);
+            const fr = document.getElementById('cmb-from'), to = document.getElementById('cmb-to');
+            if (fr) fr.value = def; if (to) to.value = def;
+            combinedPdfBlob = null; combinedPdfName = '';
+            const sb = document.getElementById('cmb-save-btn'); if (sb) sb.disabled = true;
+            const st = document.getElementById('cmb-status'); if (st) st.textContent = '';
+            const wrap = document.getElementById('cmb-preview-wrap');
+            if (wrap) wrap.innerHTML = '<div class="text-center text-slate-400 text-sm py-12">เลือกเดือนแล้วกด “สร้างพรีวิว” เพื่อดูเอกสารก่อนบันทึก</div>';
+            document.getElementById('combined-report-modal').classList.remove('hidden');
+        }
+        function closeCombinedReport() { document.getElementById('combined-report-modal').classList.add('hidden'); }
+
+        async function buildCombinedPreview() {
             if (typeof jspdf === 'undefined' || !jspdf.jsPDF) { showToast('ยังโหลดตัวสร้าง PDF ไม่เสร็จ ลองใหม่', 'error'); return; }
-            showToast('⏳ กำลังสร้างเอกสารรวม (รายงาน + ไฟล์แนบ)...', 'success');
+            let from = document.getElementById('cmb-from')?.value || '';
+            let to = document.getElementById('cmb-to')?.value || '';
+            if (!from || !to) { showToast('⚠️ เลือกเดือนแรกและเดือนสุดท้าย', 'error'); return; }
+            if (from > to) { const t = from; from = to; to = t; }
+            finRangeOverride = { from, to };
+            const st = document.getElementById('cmb-status');
+            const wrap = document.getElementById('cmb-preview-wrap');
+            const sb = document.getElementById('cmb-save-btn');
+            sb.disabled = true; combinedPdfBlob = null;
+            st.innerHTML = '⏳ กำลังสร้างเอกสาร (รายงาน + ไฟล์แนบ)...';
+            wrap.innerHTML = '<div class="text-center text-slate-400 text-sm py-12 animate-pulse">⏳ กำลังเรนเดอร์เอกสาร...</div>';
             try {
-                // ใช้ช่วงที่หน้ารายงานเลือกไว้ (ตัวกรอง/ช่วงเดือน) — ไม่รีเซ็ต
                 const rep = getFilteredLedgerForReport();
                 currentFinReport = rep;
                 buildFinReportPages(rep);
                 const reportPages = document.querySelectorAll('#fin-report-render .fin-page');
-                const att = collectAttachments();
-                const imgs = (att.list || []).filter(a => !(typeof a.url === 'string' && a.url.startsWith('data:application/pdf')));
-                if (!reportPages.length && !imgs.length) { showToast('ไม่มีข้อมูล/ไฟล์แนบในช่วงที่เลือก', 'error'); return; }
-                const pdf = new jspdf.jsPDF('p', 'mm', 'a4');
-                let added = 0, fail = 0;
-                // 1) หน้ารายงานรายรับ-รายจ่าย
+                const imgs = (collectAttachments().list || []).filter(a => !(typeof a.url === 'string' && a.url.startsWith('data:application/pdf')));
+                if (!reportPages.length && !imgs.length) { st.innerHTML = '⚠️ ไม่มีข้อมูล/ไฟล์แนบในช่วงนี้'; wrap.innerHTML = '<div class="text-center text-slate-400 text-sm py-12">ไม่พบรายการในช่วงเดือนที่เลือก</div>'; return; }
+                const pages = []; // {dataUrl, w, h, margin}
                 for (const p of reportPages) {
-                    try {
-                        const c = await html2canvas(p, { scale: 2, useCORS: true, backgroundColor: '#ffffff' });
-                        const d = c.toDataURL('image/jpeg', 0.92);
-                        if (added > 0) pdf.addPage();
-                        if (_addImageFitA4(pdf, d, c.width, c.height, 0)) added++; else fail++;
-                    } catch (e) { fail++; }
+                    try { const c = await html2canvas(p, { scale: 2, useCORS: true, backgroundColor: '#ffffff' }); pages.push({ dataUrl: c.toDataURL('image/jpeg', 0.92), w: c.width, h: c.height, margin: 0 }); } catch (e) {}
                 }
-                // 2) เอกสาร/สลิปแนบ (รูปละ 1 หน้า)
+                let attFail = 0;
                 for (const a of imgs) {
                     try {
-                        const dataUrl = await imageUrlToDataUrl(a.url);
-                        if (!dataUrl) { fail++; continue; }
-                        const dim = await new Promise(res => { const im = new Image(); im.onload = () => res({ w: im.naturalWidth, h: im.naturalHeight }); im.onerror = () => res(null); im.src = dataUrl; });
-                        if (!dim || !dim.w) { fail++; continue; }
-                        if (added > 0) pdf.addPage();
-                        if (_addImageFitA4(pdf, dataUrl, dim.w, dim.h, 8)) added++; else fail++;
-                    } catch (e) { fail++; }
+                        const du = await imageUrlToDataUrl(a.url);
+                        if (!du) { attFail++; continue; }
+                        const dim = await new Promise(res => { const im = new Image(); im.onload = () => res({ w: im.naturalWidth, h: im.naturalHeight }); im.onerror = () => res(null); im.src = du; });
+                        if (!dim || !dim.w) { attFail++; continue; }
+                        pages.push({ dataUrl: du, w: dim.w, h: dim.h, margin: 8 });
+                    } catch (e) { attFail++; }
                 }
-                if (!added) { showToast('สร้าง PDF ไม่สำเร็จ (ข้อมูล/รูปโหลดไม่ได้)', 'error'); return; }
-                const safe = String(rep.label).replace(/[\\/:*?"<>|]/g, '-');
-                await saveFile(pdf.output('blob'), 'รายรับรายจ่าย+เอกสารแนบ_' + safe + '.pdf');
-                showToast('✅ สร้าง PDF ' + added + ' หน้าแล้ว' + (fail ? (' (ข้าม ' + fail + ' รายการที่โหลดไม่ได้)') : ''), 'success');
+                if (!pages.length) { st.innerHTML = '❌ สร้างไม่สำเร็จ (โหลดรูป/ข้อมูลไม่ได้)'; wrap.innerHTML = ''; return; }
+                // สร้าง PDF เก็บไว้รอบันทึก
+                const pdf = new jspdf.jsPDF('p', 'mm', 'a4');
+                let added = 0;
+                pages.forEach(pg => { if (added > 0) pdf.addPage(); if (_addImageFitA4(pdf, pg.dataUrl, pg.w, pg.h, pg.margin)) added++; });
+                combinedPdfBlob = pdf.output('blob');
+                combinedPdfName = 'รายรับรายจ่าย+เอกสารแนบ_' + String(rep.label).replace(/[\\/:*?"<>|]/g, '-') + '.pdf';
+                // แสดงพรีวิวทุกหน้า
+                wrap.innerHTML = pages.map((pg, i) => `<div class="mb-4 mx-auto max-w-[520px] bg-white rounded-xl shadow-md border border-slate-200 overflow-hidden"><div class="text-[11px] font-semibold text-slate-400 px-3 pt-2">หน้า ${i + 1} / ${pages.length}</div><img src="${pg.dataUrl}" class="w-full h-auto" alt="หน้า ${i + 1}"></div>`).join('');
+                st.innerHTML = `✅ พรีวิว ${pages.length} หน้า · ${rep.label}${attFail ? (' · ข้ามไฟล์แนบที่โหลดไม่ได้ ' + attFail) : ''} — ตรวจแล้วกด “บันทึกลงอุปกรณ์”`;
+                sb.disabled = false;
             } catch (e) {
                 console.error(e);
-                showToast('❌ สร้างเอกสารรวมไม่สำเร็จ: ' + ((e && e.message) || 'ข้อมูลมากเกินไป ลองเลือกช่วงให้แคบลง'), 'error');
+                st.innerHTML = '❌ สร้างไม่สำเร็จ: ' + ((e && e.message) || 'ข้อมูลมากไป ลองเลือกช่วงให้แคบลง');
+                wrap.innerHTML = '';
             }
         }
+
+        async function saveCombinedPdf() {
+            if (!combinedPdfBlob) { showToast('⚠️ ยังไม่มีเอกสาร กด “สร้างพรีวิว” ก่อน', 'error'); return; }
+            await saveFile(combinedPdfBlob, combinedPdfName || 'รายงาน.pdf');
+            showToast('✅ บันทึกเอกสารแล้ว', 'success');
+        }
+
 
         function getFilteredLedgerForReport() {
             const months=['มกราคม','กุมภาพันธ์','มีนาคม','เมษายน','พฤษภาคม','มิถุนายน','กรกฎาคม','สิงหาคม','กันยายน','ตุลาคม','พฤศจิกายน','ธันวาคม'];
