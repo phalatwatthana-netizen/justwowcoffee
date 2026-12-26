@@ -516,6 +516,7 @@
                             <button onclick="openImportIncome()" class="bg-white text-mop-dark font-bold text-xs sm:text-sm px-4 py-2 rounded-[12px] shadow-sm hover:bg-mop-lighter/40 transition-colors flex items-center gap-1.5 whitespace-nowrap"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v12m0 0l-4-4m4 4l4-4M4 20h16"></path></svg> นำเข้ารายรับ</button>
                             <button onclick="openAttachmentPrint()" class="bg-white text-mop-dark font-bold text-xs sm:text-sm px-4 py-2 rounded-[12px] shadow-sm hover:bg-mop-lighter/40 transition-colors flex items-center gap-1.5 whitespace-nowrap"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.172 7l-6.586 6.586a2 2 0 102.828 2.828l6.414-6.586a4 4 0 00-5.656-5.656l-6.415 6.585a6 6 0 108.486 8.486L20.5 13"></path></svg> รวมไฟล์แนบ (พิมพ์)</button>
                             <button onclick="openFinReport()" class="bg-white text-mop-dark font-bold text-xs sm:text-sm px-4 py-2 rounded-[12px] shadow-sm hover:bg-mop-lighter/40 transition-colors flex items-center gap-1.5 whitespace-nowrap"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path></svg> ออกรายงาน A4</button>
+                            <button onclick="exportLedgerWithAttachments()" class="bg-mop-primary text-white font-bold text-xs sm:text-sm px-4 py-2 rounded-[12px] shadow-sm hover:bg-mop-dark transition-colors flex items-center gap-1.5 whitespace-nowrap"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10"></path></svg> รายรับรายจ่าย + เอกสารแนบ</button>
                         </div>
                     </div>
                 </section>
@@ -4559,6 +4560,58 @@
 
         // --- รายงานการเงิน A4 (PDF / JPG / Excel) ---
         let currentFinReport = null;
+
+        // ใส่รูปลง PDF ให้พอดี A4 (margin=0 สำหรับหน้ารายงานที่มีขอบในตัว, margin>0 สำหรับรูปแนบ)
+        function _addImageFitA4(pdf, dataUrl, dw, dh, margin) {
+            const PW = pdf.internal.pageSize.getWidth(), PH = pdf.internal.pageSize.getHeight();
+            const maxW = PW - margin * 2, maxH = PH - margin * 2;
+            let w = maxW, h = w * dh / dw; if (h > maxH) { h = maxH; w = h * dw / dh; }
+            const x = (PW - w) / 2, y = (PH - h) / 2;
+            const fmt = /^data:image\/png/i.test(dataUrl) ? 'PNG' : 'JPEG';
+            try { pdf.addImage(dataUrl, fmt, x, y, w, h); return true; }
+            catch (e) { try { pdf.addImage(dataUrl, fmt === 'PNG' ? 'JPEG' : 'PNG', x, y, w, h); return true; } catch (_) { return false; } }
+        }
+
+        // รายงานรายรับ-รายจ่าย (A4) + เอกสาร/สลิปที่แนบทั้งหมด รวมเป็น PDF ไฟล์เดียว
+        async function exportLedgerWithAttachments() {
+            if (typeof isLedgerAuthenticated !== 'undefined' && !isLedgerAuthenticated) { showToast('⚠️ กรุณาปลดล็อกบัญชีก่อน', 'error'); return; }
+            if (typeof jspdf === 'undefined' || !jspdf.jsPDF) { showToast('ยังโหลดตัวสร้าง PDF ไม่เสร็จ ลองใหม่', 'error'); return; }
+            finRangeOverride = null; // ใช้ช่วงตามตัวกรองหน้าบัญชี (ให้ตรงกับไฟล์แนบ)
+            const rep = getFilteredLedgerForReport();
+            currentFinReport = rep;
+            buildFinReportPages(rep); // เรนเดอร์หน้ารายงานลง #fin-report-render
+            const reportPages = document.querySelectorAll('#fin-report-render .fin-page');
+            const att = collectAttachments();
+            const imgs = (att.list || []).filter(a => !(typeof a.url === 'string' && a.url.startsWith('data:application/pdf')));
+            if (!reportPages.length && !imgs.length) { showToast('ไม่มีข้อมูล/ไฟล์แนบในช่วงที่เลือก', 'error'); return; }
+            showToast('⏳ กำลังสร้างเอกสารรวม (รายงาน + ไฟล์แนบ)...', 'success');
+            try {
+                const pdf = new jspdf.jsPDF('p', 'mm', 'a4');
+                let added = 0;
+                // 1) หน้ารายงานรายรับ-รายจ่าย
+                for (const p of reportPages) {
+                    const c = await html2canvas(p, { scale: 2, useCORS: true, backgroundColor: '#ffffff' });
+                    const d = c.toDataURL('image/jpeg', 0.92);
+                    if (added > 0) pdf.addPage();
+                    if (_addImageFitA4(pdf, d, c.width, c.height, 0)) added++;
+                }
+                // 2) เอกสาร/สลิปแนบ (รูปละ 1 หน้า)
+                for (const a of imgs) {
+                    const dataUrl = await imageUrlToDataUrl(a.url);
+                    if (!dataUrl) continue;
+                    const dim = await new Promise(res => { const im = new Image(); im.onload = () => res({ w: im.naturalWidth, h: im.naturalHeight }); im.onerror = () => res(null); im.src = dataUrl; });
+                    if (!dim || !dim.w) continue;
+                    if (added > 0) pdf.addPage();
+                    if (_addImageFitA4(pdf, dataUrl, dim.w, dim.h, 8)) added++;
+                }
+                if (!added) { showToast('สร้าง PDF ไม่สำเร็จ', 'error'); return; }
+                const safe = String(rep.label).replace(/[\\/:*?"<>|]/g, '-');
+                await saveFile(pdf.output('blob'), 'รายรับรายจ่าย+เอกสารแนบ_' + safe + '.pdf');
+                showToast('✅ สร้าง PDF ' + added + ' หน้า (รายงาน ' + reportPages.length + ' + แนบ ' + imgs.length + ') แล้ว', 'success');
+            } catch (e) {
+                showToast('❌ สร้างเอกสารรวมไม่สำเร็จ: ' + ((e && e.message) || ''), 'error');
+            }
+        }
 
         function getFilteredLedgerForReport() {
             const months=['มกราคม','กุมภาพันธ์','มีนาคม','เมษายน','พฤษภาคม','มิถุนายน','กรกฎาคม','สิงหาคม','กันยายน','ตุลาคม','พฤศจิกายน','ธันวาคม'];
