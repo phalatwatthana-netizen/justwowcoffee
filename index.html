@@ -4656,6 +4656,49 @@
             pages.forEach(pg => { if (added > 0) pdf.addPage(); if (_addImageFitA4(pdf, pg.dataUrl, pg.w, pg.h, pg.margin)) added++; });
             return { blob: pdf.output('blob'), added };
         }
+        // โหลดรูปเข้า element พร้อม timeout (ไม่ให้ค้าง)
+        function _loadImgEl(src, timeoutMs) {
+            return new Promise(resolve => {
+                const img = new Image(); img.crossOrigin = 'anonymous';
+                let done = false; const fin = v => { if (done) return; done = true; resolve(v); };
+                img.onload = () => fin(img); img.onerror = () => fin(null);
+                img.src = src;
+                setTimeout(() => fin(null), timeoutMs || 7000);
+            });
+        }
+        // วาดลง canvas + ย่อ + เข้ารหัส JPEG (ไม่มีลูปพิกเซล → เร็ว)
+        function _encodeImg(img, maxW, quality) {
+            try {
+                let w = img.naturalWidth || 1, h = img.naturalHeight || 1;
+                if (maxW && w > maxW) { h = Math.round(h * maxW / w); w = maxW; }
+                const c = document.createElement('canvas'); c.width = w; c.height = h;
+                const ctx = c.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, w, h); ctx.drawImage(img, 0, 0, w, h);
+                return { dataUrl: c.toDataURL('image/jpeg', quality), w, h };
+            } catch (e) { return null; } // tainted canvas (CORS)
+        }
+        // โหลดรูปสำหรับฝัง PDF: direct → proxy (เร็ว ไม่ค้าง)
+        async function loadImageForPdf(url, maxW, quality) {
+            const s = String(url || '').trim();
+            if (!s) return null;
+            if (s.startsWith('data:')) { const img = await _loadImgEl(s, 7000); return img ? _encodeImg(img, maxW, quality) : null; }
+            const direct = toDirectImageUrl(s);
+            let img = await _loadImgEl(direct, 7000);
+            let enc = img ? _encodeImg(img, maxW, quality) : null;
+            if (enc) return enc;
+            const noProto = direct.replace(/^https?:\/\//, '');
+            img = await _loadImgEl('https://images.weserv.nl/?url=ssl:' + encodeURIComponent(noProto), 7000);
+            return img ? _encodeImg(img, maxW, quality) : null;
+        }
+        // รันงาน async พร้อมกันแบบจำกัดจำนวน + รายงานความคืบหน้า
+        async function _mapLimit(items, limit, fn, onProgress) {
+            const results = new Array(items.length); let idx = 0, done = 0;
+            async function worker() {
+                while (idx < items.length) { const i = idx++; results[i] = await fn(items[i], i); done++; if (onProgress) onProgress(done, items.length); }
+            }
+            const ws = []; for (let k = 0; k < Math.min(limit, items.length); k++) ws.push(worker());
+            await Promise.all(ws);
+            return results;
+        }
 
         function openCombinedReport() {
             if (typeof isLedgerAuthenticated !== 'undefined' && !isLedgerAuthenticated) { showToast('⚠️ กรุณาปลดล็อกบัญชีก่อน', 'error'); return; }
@@ -4694,29 +4737,28 @@
                 const reportPages = document.querySelectorAll('#fin-report-render .fin-page');
                 const imgs = (collectAttachments().list || []).filter(a => !(typeof a.url === 'string' && a.url.startsWith('data:application/pdf')));
                 if (!reportPages.length && !imgs.length) { st.innerHTML = '⚠️ ไม่มีข้อมูล/ไฟล์แนบในช่วงนี้'; wrap.innerHTML = '<div class="text-center text-slate-400 text-sm py-12">ไม่พบรายการในช่วงเดือนที่เลือก</div>'; return; }
-                const rScale = max10 ? 1.5 : 2;        // ความละเอียดหน้ารายงาน
-                const rQ = max10 ? 0.75 : 0.92;        // คุณภาพ JPEG
-                const aMaxW = max10 ? 1600 : 0;        // ย่อรูปแนบ (0 = ไม่ย่อ)
-                const aQ = max10 ? 0.75 : 0.92;
-                let pages = []; // {dataUrl, w, h, margin}
-                for (const p of reportPages) {
-                    try { const c = await html2canvas(p, { scale: rScale, useCORS: true, backgroundColor: '#ffffff' }); pages.push({ dataUrl: c.toDataURL('image/jpeg', rQ), w: c.width, h: c.height, margin: 0 }); } catch (e) {}
+                const rScale = max10 ? 1.4 : 1.8;      // ความละเอียดหน้ารายงาน
+                const rQ = max10 ? 0.72 : 0.88;        // คุณภาพ JPEG หน้ารายงาน
+                const aMaxW = max10 ? 1500 : 2200;     // ย่อรูปแนบ (กว้างสุด px)
+                const aQ = max10 ? 0.72 : 0.85;
+                const reportImgs = []; // {dataUrl,w,h,margin}
+                // 1) หน้ารายงาน (เรนเดอร์ทีละหน้า + แสดงความคืบหน้า)
+                for (let i = 0; i < reportPages.length; i++) {
+                    st.innerHTML = `⏳ เรนเดอร์หน้ารายงาน ${i + 1}/${reportPages.length}...`;
+                    await new Promise(r => setTimeout(r, 0));
+                    try { const c = await html2canvas(reportPages[i], { scale: rScale, useCORS: true, backgroundColor: '#ffffff' }); reportImgs.push({ dataUrl: c.toDataURL('image/jpeg', rQ), w: c.width, h: c.height, margin: 0 }); } catch (e) {}
                 }
+                // 2) รูปแนบ — โหลดพร้อมกันทีละ 4 ใบ + มี timeout ต่อใบ (ไม่ค้าง)
                 let attFail = 0;
-                for (const a of imgs) {
-                    try {
-                        const du = await imageUrlToDataUrl(a.url);
-                        if (!du) { attFail++; continue; }
-                        if (max10) {
-                            const r = await recompressDataUrl(du, aMaxW, aQ);
-                            if (r) { pages.push({ dataUrl: r.dataUrl, w: r.w, h: r.h, margin: 8 }); continue; }
-                        }
-                        const dim = await new Promise(res => { const im = new Image(); im.onload = () => res({ w: im.naturalWidth, h: im.naturalHeight }); im.onerror = () => res(null); im.src = du; });
-                        if (!dim || !dim.w) { attFail++; continue; }
-                        pages.push({ dataUrl: du, w: dim.w, h: dim.h, margin: 8 });
-                    } catch (e) { attFail++; }
-                }
+                const attResults = await _mapLimit(imgs, 4, a => loadImageForPdf(a.url, aMaxW, aQ), (done, total) => {
+                    st.innerHTML = `⏳ โหลดไฟล์แนบ ${done}/${total}...`;
+                });
+                const attImgs = [];
+                for (const r of attResults) { if (r && r.dataUrl) attImgs.push({ dataUrl: r.dataUrl, w: r.w, h: r.h, margin: 8 }); else attFail++; }
+                let pages = reportImgs.concat(attImgs);
                 if (!pages.length) { st.innerHTML = '❌ สร้างไม่สำเร็จ (โหลดรูป/ข้อมูลไม่ได้)'; wrap.innerHTML = ''; return; }
+                st.innerHTML = '⏳ กำลังรวมเป็น PDF...';
+                await new Promise(r => setTimeout(r, 0));
                 let { blob } = _assembleCombinedPdf(pages);
                 // ถ้าเลือก "ไม่เกิน 10 MB" และยังเกิน → ค่อยๆ ลดคุณภาพ/ย่อ จนพอดี
                 if (max10 && blob.size > LIMIT) {
