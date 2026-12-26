@@ -4512,40 +4512,41 @@
             return { list, label };
         }
 
-        function openAttachmentPrint() {
+        async function openAttachmentPrint() {
             const { list, label } = collectAttachments();
             if (!list.length) { showToast('ไม่พบไฟล์แนบในช่วง' + (label === 'ทั้งหมด' ? 'ที่เลือก' : label), 'error'); return; }
-            const esc = s => String(s == null ? '' : s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
-            const pages = list.map((a, i) => {
-                const src = toDirectImageUrl(a.url);
-                const isPdf = typeof a.url === 'string' && a.url.startsWith('data:application/pdf');
-                const media = isPdf
-                    ? `<iframe src="${esc(src)}" class="media"></iframe>`
-                    : `<img src="${esc(src)}" class="media" alt="attachment ${i+1}" />`;
-                return `<div class="sheet"><div class="wrap">${media}</div></div>`;
-            }).join('');
-            const html = `<!doctype html><html lang="th"><head><meta charset="utf-8"><title>ไฟล์แนบ ${esc(label)}</title>
-            <style>
-              @page { size: A4; margin: 8mm; }
-              * { box-sizing: border-box; }
-              body { margin:0; font-family:'Sarabun','TH Sarabun New','Segoe UI',sans-serif; background:#f1f5f9; }
-              .bar { position: sticky; top:0; z-index:10; background:#2e7d32; color:#fff; padding:10px 14px; display:flex; gap:12px; align-items:center; font-weight:700; }
-              .bar button { background:#fff; color:#2e7d32; border:0; border-radius:8px; padding:8px 18px; font-weight:700; cursor:pointer; font-size:14px; }
-              .bar .info { font-size:13px; font-weight:400; opacity:.92; }
-              .sheet { width:194mm; min-height:277mm; margin:10px auto; padding:6mm; background:#fff; box-shadow:0 2px 8px rgba(0,0,0,.1); display:flex; flex-direction:column; page-break-after: always; break-after: page; page-break-inside: avoid; break-inside: avoid; }
-              .sheet:last-child { page-break-after: auto; break-after: auto; }
-              .wrap { flex:1; display:flex; align-items:center; justify-content:center; overflow:hidden; }
-              img.media { max-width:100%; max-height:255mm; object-fit:contain; }
-              iframe.media { width:100%; height:255mm; border:0; }
-              @media print { body { background:#fff; } .bar { display:none; } .sheet { margin:0; box-shadow:none; padding:0; min-height:auto; height:281mm; } img.media { max-height:275mm; } }
-            </style></head><body>
-              <div class="bar"><button onclick="window.print()">🖨️ พิมพ์ / บันทึก PDF</button><span class="info">รวมไฟล์แนบ: ${esc(label)} — ${list.length} ไฟล์ (1 ไฟล์ / 1 หน้า A4)</span></div>
-              ${pages}
-            </body></html>`;
-            const w = window.open('', '_blank');
-            if (!w) { showToast('เบราว์เซอร์บล็อกป๊อปอัพ กรุณาอนุญาต popup แล้วลองใหม่', 'error'); return; }
-            w.document.open(); w.document.write(html); w.document.close();
-            showToast('เปิดหน้ารวมไฟล์แนบ ' + list.length + ' ไฟล์ — กดปุ่ม "พิมพ์" เพื่อบันทึกเป็น PDF', 'success');
+            // รูปภาพรวมเป็น PDF ได้ (ข้ามไฟล์ PDF ที่แนบมาเป็น data URL)
+            const imgs = list.filter(a => !(typeof a.url === 'string' && a.url.startsWith('data:application/pdf')));
+            const skipped = list.length - imgs.length;
+            if (!imgs.length) { showToast('ไฟล์แนบเป็น PDF ทั้งหมด — เปิดดูทีละไฟล์จากประวัติแทน', 'error'); return; }
+            if (typeof jspdf === 'undefined' || !jspdf.jsPDF) { showToast('ยังโหลดตัวสร้าง PDF ไม่เสร็จ ลองใหม่อีกครั้ง', 'error'); return; }
+            showToast('⏳ กำลังสร้าง PDF รวมไฟล์แนบ ' + imgs.length + ' ไฟล์...', 'success');
+            try {
+                const pdf = new jspdf.jsPDF('p', 'mm', 'a4');
+                const PW = pdf.internal.pageSize.getWidth();   // 210
+                const PH = pdf.internal.pageSize.getHeight();  // 297
+                const M = 8, maxW = PW - M * 2, maxH = PH - M * 2;
+                let added = 0;
+                for (let i = 0; i < imgs.length; i++) {
+                    const dataUrl = await imageUrlToDataUrl(imgs[i].url);
+                    if (!dataUrl) continue;
+                    const dim = await new Promise(res => { const im = new Image(); im.onload = () => res({ w: im.naturalWidth, h: im.naturalHeight }); im.onerror = () => res(null); im.src = dataUrl; });
+                    if (!dim || !dim.w || !dim.h) continue;
+                    let w = maxW, h = w * dim.h / dim.w;
+                    if (h > maxH) { h = maxH; w = h * dim.w / dim.h; }
+                    const x = (PW - w) / 2, y = (PH - h) / 2;
+                    if (added > 0) pdf.addPage();
+                    const fmt = /^data:image\/png/i.test(dataUrl) ? 'PNG' : 'JPEG';
+                    try { pdf.addImage(dataUrl, fmt, x, y, w, h); added++; }
+                    catch (e) { try { pdf.addImage(dataUrl, fmt === 'PNG' ? 'JPEG' : 'PNG', x, y, w, h); added++; } catch (_) {} }
+                }
+                if (!added) { showToast('สร้าง PDF ไม่สำเร็จ (โหลดรูปไม่ได้/ติด CORS)', 'error'); return; }
+                const safe = String(label).replace(/[\\/:*?"<>|]/g, '-');
+                pdf.save('ไฟล์แนบ_' + safe + '.pdf');
+                showToast('✅ สร้าง PDF ' + added + ' หน้าแล้ว' + (skipped ? (' (ข้ามไฟล์ PDF ' + skipped + ' ไฟล์)') : '') + ' — เปิดเพื่อดู/พิมพ์ได้', 'success');
+            } catch (e) {
+                showToast('❌ สร้าง PDF ไม่สำเร็จ: ' + ((e && e.message) || ''), 'error');
+            }
         }
 
         // --- รายงานการเงิน A4 (PDF / JPG / Excel) ---
