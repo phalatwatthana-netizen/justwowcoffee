@@ -1039,6 +1039,11 @@
                     </div>
                     <button onclick="buildCombinedPreview()" class="h-[46px] px-5 bg-mop-primary hover:bg-mop-dark text-white rounded-xl font-bold text-sm shadow-md transition-colors flex items-center justify-center gap-2 whitespace-nowrap"><svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"></path><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"></path></svg> สร้างพรีวิว</button>
                 </div>
+                <div class="flex items-center gap-2 mt-3 flex-wrap">
+                    <span class="text-xs font-bold text-slate-500">ขนาดไฟล์:</span>
+                    <button id="cmb-size-normal" onclick="setCombinedSize('normal')" class="px-3 py-1.5 rounded-lg text-xs font-bold border transition-colors bg-mop-primary text-white border-mop-primary">ปกติ (คมชัด)</button>
+                    <button id="cmb-size-max10" onclick="setCombinedSize('max10')" class="px-3 py-1.5 rounded-lg text-xs font-bold border transition-colors bg-white text-slate-600 border-slate-300 hover:bg-slate-50">ไม่เกิน 10 MB</button>
+                </div>
                 <div id="cmb-status" class="text-xs font-semibold text-slate-500 mt-3 min-h-[16px]"></div>
             </div>
             <!-- พรีวิวเอกสาร -->
@@ -4620,13 +4625,44 @@
         }
 
         // === ป๊อปอัพพรีเมียม: รายรับรายจ่าย + เอกสารแนบ ===
-        let combinedPdfBlob = null, combinedPdfName = '';
+        let combinedPdfBlob = null, combinedPdfName = '', combinedSizeMode = 'normal';
+
+        function setCombinedSize(mode) {
+            combinedSizeMode = (mode === 'max10') ? 'max10' : 'normal';
+            const bn = document.getElementById('cmb-size-normal'), bm = document.getElementById('cmb-size-max10');
+            const on = 'px-3 py-1.5 rounded-lg text-xs font-bold border transition-colors bg-mop-primary text-white border-mop-primary';
+            const off = 'px-3 py-1.5 rounded-lg text-xs font-bold border transition-colors bg-white text-slate-600 border-slate-300 hover:bg-slate-50';
+            if (bn) bn.className = combinedSizeMode === 'normal' ? on : off;
+            if (bm) bm.className = combinedSizeMode === 'max10' ? on : off;
+        }
+
+        // บีบ/ย่อรูป dataUrl เป็น JPEG (คุมขนาดไฟล์)
+        function recompressDataUrl(dataUrl, maxW, quality) {
+            return new Promise(res => {
+                const im = new Image();
+                im.onload = () => {
+                    let w = im.naturalWidth, h = im.naturalHeight;
+                    if (maxW && w > maxW) { h = Math.round(h * maxW / w); w = maxW; }
+                    const c = document.createElement('canvas'); c.width = w; c.height = h;
+                    const ctx = c.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, w, h); ctx.drawImage(im, 0, 0, w, h);
+                    res({ dataUrl: c.toDataURL('image/jpeg', quality), w, h });
+                };
+                im.onerror = () => res(null);
+                im.src = dataUrl;
+            });
+        }
+        function _assembleCombinedPdf(pages) {
+            const pdf = new jspdf.jsPDF('p', 'mm', 'a4'); let added = 0;
+            pages.forEach(pg => { if (added > 0) pdf.addPage(); if (_addImageFitA4(pdf, pg.dataUrl, pg.w, pg.h, pg.margin)) added++; });
+            return { blob: pdf.output('blob'), added };
+        }
 
         function openCombinedReport() {
             if (typeof isLedgerAuthenticated !== 'undefined' && !isLedgerAuthenticated) { showToast('⚠️ กรุณาปลดล็อกบัญชีก่อน', 'error'); return; }
             const def = document.getElementById('ledger-filter-month')?.value || new Date().toISOString().slice(0, 7);
             const fr = document.getElementById('cmb-from'), to = document.getElementById('cmb-to');
             if (fr) fr.value = def; if (to) to.value = def;
+            setCombinedSize(combinedSizeMode || 'normal');
             combinedPdfBlob = null; combinedPdfName = '';
             const sb = document.getElementById('cmb-save-btn'); if (sb) sb.disabled = true;
             const st = document.getElementById('cmb-status'); if (st) st.textContent = '';
@@ -4643,6 +4679,8 @@
             if (!from || !to) { showToast('⚠️ เลือกเดือนแรกและเดือนสุดท้าย', 'error'); return; }
             if (from > to) { const t = from; from = to; to = t; }
             finRangeOverride = { from, to };
+            const max10 = combinedSizeMode === 'max10';
+            const LIMIT = 10 * 1024 * 1024;
             const st = document.getElementById('cmb-status');
             const wrap = document.getElementById('cmb-preview-wrap');
             const sb = document.getElementById('cmb-save-btn');
@@ -4656,30 +4694,48 @@
                 const reportPages = document.querySelectorAll('#fin-report-render .fin-page');
                 const imgs = (collectAttachments().list || []).filter(a => !(typeof a.url === 'string' && a.url.startsWith('data:application/pdf')));
                 if (!reportPages.length && !imgs.length) { st.innerHTML = '⚠️ ไม่มีข้อมูล/ไฟล์แนบในช่วงนี้'; wrap.innerHTML = '<div class="text-center text-slate-400 text-sm py-12">ไม่พบรายการในช่วงเดือนที่เลือก</div>'; return; }
-                const pages = []; // {dataUrl, w, h, margin}
+                const rScale = max10 ? 1.5 : 2;        // ความละเอียดหน้ารายงาน
+                const rQ = max10 ? 0.75 : 0.92;        // คุณภาพ JPEG
+                const aMaxW = max10 ? 1600 : 0;        // ย่อรูปแนบ (0 = ไม่ย่อ)
+                const aQ = max10 ? 0.75 : 0.92;
+                let pages = []; // {dataUrl, w, h, margin}
                 for (const p of reportPages) {
-                    try { const c = await html2canvas(p, { scale: 2, useCORS: true, backgroundColor: '#ffffff' }); pages.push({ dataUrl: c.toDataURL('image/jpeg', 0.92), w: c.width, h: c.height, margin: 0 }); } catch (e) {}
+                    try { const c = await html2canvas(p, { scale: rScale, useCORS: true, backgroundColor: '#ffffff' }); pages.push({ dataUrl: c.toDataURL('image/jpeg', rQ), w: c.width, h: c.height, margin: 0 }); } catch (e) {}
                 }
                 let attFail = 0;
                 for (const a of imgs) {
                     try {
                         const du = await imageUrlToDataUrl(a.url);
                         if (!du) { attFail++; continue; }
+                        if (max10) {
+                            const r = await recompressDataUrl(du, aMaxW, aQ);
+                            if (r) { pages.push({ dataUrl: r.dataUrl, w: r.w, h: r.h, margin: 8 }); continue; }
+                        }
                         const dim = await new Promise(res => { const im = new Image(); im.onload = () => res({ w: im.naturalWidth, h: im.naturalHeight }); im.onerror = () => res(null); im.src = du; });
                         if (!dim || !dim.w) { attFail++; continue; }
                         pages.push({ dataUrl: du, w: dim.w, h: dim.h, margin: 8 });
                     } catch (e) { attFail++; }
                 }
                 if (!pages.length) { st.innerHTML = '❌ สร้างไม่สำเร็จ (โหลดรูป/ข้อมูลไม่ได้)'; wrap.innerHTML = ''; return; }
-                // สร้าง PDF เก็บไว้รอบันทึก
-                const pdf = new jspdf.jsPDF('p', 'mm', 'a4');
-                let added = 0;
-                pages.forEach(pg => { if (added > 0) pdf.addPage(); if (_addImageFitA4(pdf, pg.dataUrl, pg.w, pg.h, pg.margin)) added++; });
-                combinedPdfBlob = pdf.output('blob');
+                let { blob } = _assembleCombinedPdf(pages);
+                // ถ้าเลือก "ไม่เกิน 10 MB" และยังเกิน → ค่อยๆ ลดคุณภาพ/ย่อ จนพอดี
+                if (max10 && blob.size > LIMIT) {
+                    const steps = [{ w: 1400, q: 0.6 }, { w: 1200, q: 0.5 }, { w: 1000, q: 0.42 }, { w: 850, q: 0.35 }];
+                    for (const s of steps) {
+                        st.innerHTML = '⏳ กำลังบีบอัดให้ไม่เกิน 10 MB...';
+                        const rc = [];
+                        for (const pg of pages) { const r = await recompressDataUrl(pg.dataUrl, s.w, s.q); rc.push(r ? { dataUrl: r.dataUrl, w: r.w, h: r.h, margin: pg.margin } : pg); }
+                        pages = rc;
+                        ({ blob } = _assembleCombinedPdf(pages));
+                        if (blob.size <= LIMIT) break;
+                    }
+                }
+                combinedPdfBlob = blob;
                 combinedPdfName = 'รายรับรายจ่าย+เอกสารแนบ_' + String(rep.label).replace(/[\\/:*?"<>|]/g, '-') + '.pdf';
-                // แสดงพรีวิวทุกหน้า
+                const sizeMB = (blob.size / 1024 / 1024).toFixed(1);
                 wrap.innerHTML = pages.map((pg, i) => `<div class="mb-4 mx-auto max-w-[520px] bg-white rounded-xl shadow-md border border-slate-200 overflow-hidden"><div class="text-[11px] font-semibold text-slate-400 px-3 pt-2">หน้า ${i + 1} / ${pages.length}</div><img src="${pg.dataUrl}" class="w-full h-auto" alt="หน้า ${i + 1}"></div>`).join('');
-                st.innerHTML = `✅ พรีวิว ${pages.length} หน้า · ${rep.label}${attFail ? (' · ข้ามไฟล์แนบที่โหลดไม่ได้ ' + attFail) : ''} — ตรวจแล้วกด “บันทึกลงอุปกรณ์”`;
+                const overNote = (max10 && blob.size > LIMIT) ? ' ⚠️ ลดจนสุดแล้วยังเกิน 10 MB (รูปแนบเยอะ)' : '';
+                st.innerHTML = `✅ พรีวิว ${pages.length} หน้า · ${rep.label} · ~${sizeMB} MB${attFail ? (' · ข้ามไฟล์แนบ ' + attFail) : ''}${overNote} — กด “บันทึกลงอุปกรณ์”`;
                 sb.disabled = false;
             } catch (e) {
                 console.error(e);
@@ -4693,6 +4749,7 @@
             await saveFile(combinedPdfBlob, combinedPdfName || 'รายงาน.pdf');
             showToast('✅ บันทึกเอกสารแล้ว', 'success');
         }
+
 
 
         function getFilteredLedgerForReport() {
