@@ -1000,6 +1000,11 @@
                 <button onclick="applyFinRange()" class="bg-mop-primary hover:bg-mop-dark text-white px-3 py-1.5 rounded-lg font-bold transition-colors">อัปเดต</button>
                 <button onclick="clearFinRange()" class="bg-slate-100 hover:bg-slate-200 text-slate-600 px-3 py-1.5 rounded-lg font-semibold transition-colors">ใช้ตัวกรองหน้าบัญชี</button>
             </div>
+            <div class="flex flex-wrap items-center gap-2 mb-3 text-xs">
+                <span class="font-bold text-slate-500">รูปแบบ:</span>
+                <button id="fin-style-standard" onclick="setFinStyle('standard')" class="px-3 py-1.5 rounded-lg font-bold border transition-colors bg-mop-primary text-white border-mop-primary">มาตรฐาน</button>
+                <button id="fin-style-statement" onclick="setFinStyle('statement')" class="px-3 py-1.5 rounded-lg font-bold border transition-colors bg-white text-slate-600 border-slate-300 hover:bg-slate-50">สเตจเม้น (สรุปรายเดือน)</button>
+            </div>
             <div class="flex-1 overflow-y-auto bg-slate-100/50 rounded-2xl border border-slate-200 p-2 flex justify-center items-start mb-4 hide-scroll min-h-[200px]">
                 <img id="fin-report-preview" src="" class="max-w-full h-auto shadow-md border border-slate-300">
             </div>
@@ -4839,23 +4844,24 @@
             return { a, certNo, descClean, dateOnly, isInc: r.type === 'income' };
         }
 
-        function finMakePage(rep, rowsHtml, pageNo, totalPages, printedAt, totals, sigOnly) {
+        function finMakePage(rep, rowsHtml, pageNo, totalPages, printedAt, totals, sigOnly, theadHtml, subtitle) {
             const div = document.createElement('div');
             div.className = 'fin-page';
             const header = `
               <div style="text-align:center; margin-bottom:8px;">
                  <div style="font-size:20px; font-weight:800;">JUSTWOW COFFEE &amp; ว้าว ว้าว ปังปิ้ง</div>
-                 <div style="font-size:16px; font-weight:700; margin-top:2px;">รายงานการเงิน (รายรับ-รายจ่าย)</div>
+                 <div style="font-size:16px; font-weight:700; margin-top:2px;">รายงานการเงิน (รายรับ-รายจ่าย)${subtitle ? (' ' + subtitle) : ''}</div>
                  <div style="font-size:12px; color:#444; margin-top:3px;">ช่วงรายงาน: ${rep.label} &nbsp;|&nbsp; พิมพ์เมื่อ: ${printedAt}</div>
               </div>
               <hr style="border:none; border-top:2px solid #0b7a51; margin-bottom:10px;">`;
-            const table = sigOnly ? '' : `
-              <table class="fin-table">
-                <thead><tr>
+            const defThead = `<thead><tr>
                   <th style="width:8%;">ลำดับ</th><th style="width:13%;">วันที่</th><th style="width:11%;">ประเภท</th>
                   <th style="width:34%;">รายละเอียด</th><th style="width:12%;">เลขที่เอกสาร</th>
                   <th style="width:11%;">รายรับ</th><th style="width:11%;">รายจ่าย</th>
-                </tr></thead>
+                </tr></thead>`;
+            const table = sigOnly ? '' : `
+              <table class="fin-table">
+                ${theadHtml || defThead}
                 <tbody>${rowsHtml || ''}</tbody>
               </table>`;
             let totalsBlock = '', sigBlock = '';
@@ -4882,7 +4888,20 @@
             return div;
         }
 
+        let finReportStyle = 'standard'; // 'standard' | 'statement'
+
+        function setFinStyle(style) {
+            finReportStyle = (style === 'statement') ? 'statement' : 'standard';
+            const bs = document.getElementById('fin-style-standard'), bm = document.getElementById('fin-style-statement');
+            const on = 'px-3 py-1.5 rounded-lg font-bold border transition-colors bg-mop-primary text-white border-mop-primary';
+            const off = 'px-3 py-1.5 rounded-lg font-bold border transition-colors bg-white text-slate-600 border-slate-300 hover:bg-slate-50';
+            if (bs) bs.className = finReportStyle === 'standard' ? on : off;
+            if (bm) bm.className = finReportStyle === 'statement' ? on : off;
+            if (typeof renderFinReportPreview === 'function' && !document.getElementById('fin-report-modal').classList.contains('hidden')) renderFinReportPreview();
+        }
+
         function buildFinReportPages(rep) {
+            if (finReportStyle === 'statement') return buildFinStatementPages(rep);
             const container = document.getElementById('fin-report-render');
             container.innerHTML = '';
             const rows = rep.data;
@@ -4919,6 +4938,73 @@
             });
             if (needExtraSigPage) {
                 container.appendChild(finMakePage(rep, '', totalPages, totalPages, printedAt, totals, true));
+            }
+            return { totalPages, totals };
+        }
+
+        // รายงานแบบสเตจเม้นธนาคาร: เรียงตามวันที่ มียอดคงเหลือสะสม + สรุปรายเดือน + ยอดรวมทั้งช่วง
+        function buildFinStatementPages(rep) {
+            const container = document.getElementById('fin-report-render');
+            container.innerHTML = '';
+            const months = ['มกราคม','กุมภาพันธ์','มีนาคม','เมษายน','พฤษภาคม','มิถุนายน','กรกฎาคม','สิงหาคม','กันยายน','ตุลาคม','พฤศจิกายน','ธันวาคม'];
+            const fmt = v => (v || 0).toLocaleString('en-US', { minimumFractionDigits: 2 });
+            const rows = rep.data; // เรียงจากเก่า→ใหม่แล้ว
+            let totalInc = 0, totalExp = 0, balance = 0;
+            const trs = [];
+            let curKey = null, mInc = 0, mExp = 0, mName = '';
+            const pushSubtotal = () => {
+                if (curKey === null) return;
+                trs.push(`<tr style="background:#eef7f2; font-weight:bold;">
+                    <td class="r" colspan="3">รวมเดือน${mName}</td>
+                    <td class="r" style="color:#0b7a51;">${fmt(mInc)}</td>
+                    <td class="r" style="color:#c0392b;">${fmt(mExp)}</td>
+                    <td class="r">${fmt(balance)}</td></tr>`);
+            };
+            rows.forEach(r => {
+                const p = finRowParts(r);
+                const d = getValidDateFromId(r.id);
+                const yy = isNaN(d.getTime()) ? 0 : d.getFullYear();
+                const mm = isNaN(d.getTime()) ? 0 : d.getMonth() + 1;
+                const key = yy + '-' + mm;
+                if (key !== curKey) {
+                    pushSubtotal();
+                    curKey = key; mInc = 0; mExp = 0;
+                    mName = mm ? (months[mm - 1] + ' ' + (yy + 543)) : 'ไม่ระบุวันที่';
+                    trs.push(`<tr style="background:#d8ede3; font-weight:bold;"><td colspan="6" style="padding:4px 6px;">เดือน${mName}</td></tr>`);
+                }
+                if (p.isInc) { balance += p.a; mInc += p.a; totalInc += p.a; }
+                else { balance -= p.a; mExp += p.a; totalExp += p.a; }
+                trs.push(`<tr>
+                    <td class="c">${p.dateOnly || '-'}</td>
+                    <td>${p.descClean || '-'}${p.isInc ? '' : ''}</td>
+                    <td class="c">${p.certNo}</td>
+                    <td class="r">${p.isInc ? fmt(p.a) : ''}</td>
+                    <td class="r">${!p.isInc ? fmt(p.a) : ''}</td>
+                    <td class="r">${fmt(balance)}</td></tr>`);
+            });
+            pushSubtotal();
+            const totals = { totalInc, totalExp, balance: totalInc - totalExp };
+            const thead = `<thead><tr>
+                  <th style="width:13%;">วันที่</th><th style="width:37%;">รายละเอียด</th><th style="width:12%;">เลขที่เอกสาร</th>
+                  <th style="width:12%;">รายรับ</th><th style="width:12%;">รายจ่าย</th><th style="width:14%;">คงเหลือสะสม</th>
+                </tr></thead>`;
+            const subtitle = '— แบบสเตจเม้น (สรุปรายเดือน)';
+
+            const rowsPerPage = 24;
+            const chunks = [];
+            for (let i = 0; i < trs.length; i += rowsPerPage) chunks.push(trs.slice(i, i + rowsPerPage));
+            if (chunks.length === 0) chunks.push([]);
+            const lastLen = chunks[chunks.length - 1].length;
+            const needExtraSigPage = lastLen > (rowsPerPage - 7);
+            const totalPages = chunks.length + (needExtraSigPage ? 1 : 0);
+            const printedAt = getThaiDateTimeStr(new Date());
+
+            chunks.forEach((chunk, ci) => {
+                const showSig = (ci === chunks.length - 1) && !needExtraSigPage;
+                container.appendChild(finMakePage(rep, chunk.join(''), ci + 1, totalPages, printedAt, showSig ? totals : null, false, thead, subtitle));
+            });
+            if (needExtraSigPage) {
+                container.appendChild(finMakePage(rep, '', totalPages, totalPages, printedAt, totals, true, thead, subtitle));
             }
             return { totalPages, totals };
         }
